@@ -109,3 +109,57 @@ def test_counter_failure_keeps_status_and_cache(monkeypatch):
     sample=snmp.print_snapshot(device())
     assert sample['status']['state']=='ready' and sample['counter'] is None
     assert dict(snmp._cache)==before
+
+
+# A Wi-Fi printer can go silent for a second or two and still print. One missed SNMP answer is
+# not a verdict: the observation asks again while its window lasts.
+def test_a_missed_counter_read_is_asked_again(harness):
+    events,connect,install=harness;install([snapshot(),snapshot(None),snapshot(None),snapshot(11)])
+    assert transport.send_brother_job(device(),b'raster',media='DK-2205')=='counter_advanced'
+    connect.return_value.sendall.assert_called_once()
+
+def test_a_missed_status_read_is_asked_again(harness):
+    events,connect,install=harness;install([snapshot(),snapshot(11,state='unknown'),snapshot(11)])
+    assert transport.send_brother_job(device(),b'raster',media='DK-2205')=='counter_advanced'
+
+def test_a_printer_that_stays_silent_after_the_send_is_unconfirmed(harness):
+    events,connect,install=harness;install([snapshot(),snapshot(None)])
+    assert transport.send_brother_job(device(),b'raster',media='DK-2205')=='unconfirmed'
+    connect.return_value.sendall.assert_called_once()
+    assert events[-1]=='unlock' and events.count('probe')<=20  # the window still ends
+
+@pytest.mark.parametrize('first',[snapshot(None),snapshot(state='unknown')])
+def test_a_missed_read_before_the_send_is_asked_once_more(harness,first):
+    events,connect,install=harness;install([first,snapshot(),snapshot(),snapshot(11)])
+    assert transport.send_brother_job(device(),b'raster',media='DK-2205')=='counter_advanced'
+    assert events[:4]==['lock','probe','probe','send']
+
+def test_the_second_read_before_the_send_still_holds_a_faulty_printer(harness):
+    events,connect,install=harness;install([snapshot(None),snapshot(state='cover_open')])
+    with pytest.raises(transport.PrinterNotReady):transport.send_brother_job(device(),b'raster',media='DK-2205')
+    connect.assert_not_called()
+
+def test_a_printer_that_never_answers_is_read_twice_not_forever(harness):
+    events,connect,install=harness;install([snapshot(None,state='unknown')])
+    assert transport.send_brother_job(device(),b'raster',media='DK-2205')=='unconfirmed'
+    assert events==['lock','probe','probe','send','unlock']
+
+def test_a_print_waits_longer_for_each_answer_than_the_status_poll(monkeypatch):
+    budgets=[]
+    def exchange(ip,port,request,timeout=snmp._TIMEOUT):
+        budgets.append(timeout);raise TimeoutError()
+    monkeypatch.setattr(snmp,'_exchange',exchange)
+    sample=snmp.print_snapshot(device())
+    assert sample['counter'] is None and sample['status']['state']=='unknown'
+    assert budgets==[snmp._PRINT_TIMEOUT]*2 and snmp._PRINT_TIMEOUT>snmp._TIMEOUT
+    budgets.clear()
+    snmp.device_status(991,'192.0.2.1','QL-1110NWBc',fresh=True)
+    assert budgets==[snmp._TIMEOUT], 'the status poll keeps its short wait'
+
+def test_an_exchange_never_waits_past_the_budget_it_was_given(monkeypatch):
+    sock=Mock();sock.__enter__=Mock(return_value=sock);sock.__exit__=Mock(return_value=False)
+    sock.recv.side_effect=TimeoutError()
+    monkeypatch.setattr(snmp.socket,'socket',Mock(return_value=sock))
+    with pytest.raises(TimeoutError):snmp._exchange('192.0.2.1',161,b'x',snmp._PRINT_TIMEOUT)
+    waits=[call.args[0] for call in sock.settimeout.call_args_list]
+    assert waits and all(0<wait<=snmp._PRINT_TIMEOUT for wait in waits) and max(waits)>snmp._TIMEOUT

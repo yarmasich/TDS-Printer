@@ -72,6 +72,13 @@ def _media_matches(status, media):
 def _preflight(printer, media):
     try:
         sample = printer_device_status.print_snapshot(printer)
+        if sample['counter'] is None or sample['status']['state'] == 'unknown':
+            # One of the two reads got no answer. Ask once more before sending: a baseline with a
+            # gap means this label cannot be confirmed however well it prints. Once, not until it
+            # answers, so a printer with SNMP switched off does not hold up every label.
+            again = printer_device_status.print_snapshot(printer)
+            sample = {'status': sample['status'] if again['status']['state'] == 'unknown' else again['status'],
+                      'counter': sample['counter'] if again['counter'] is None else again['counter']}
     except Exception as exc:
         raise PrinterNotReady('Could not check printer. Nothing was sent.') from exc
     status = sample['status']
@@ -94,8 +101,13 @@ def _observe(printer, media, baseline):
         while time.monotonic() < deadline:
             sample = printer_device_status.print_snapshot(printer)
             now = time.monotonic()
-            if now > deadline or sample['counter'] is None:
+            if now > deadline:
                 return 'unconfirmed'
+            if sample['counter'] is None:
+                # No answer this time (a Wi-Fi printer can stall for a second while it prints).
+                # Not a verdict: ask again while the window lasts.
+                time.sleep(min(.5, max(0, deadline - time.monotonic())))
+                continue
             delta = sample['counter'] - baseline['counter']
             if delta not in (0, 1) or sample['status']['state'] in {'no_media', 'cover_open', 'error'}:
                 return 'unconfirmed'

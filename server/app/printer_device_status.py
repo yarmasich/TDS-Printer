@@ -40,6 +40,9 @@ _HR_DEVICE_PRINTER = bytes.fromhex('2b0601020119030105')
 _HEADER = bytes.fromhex('802042344430')
 _MODELS = {'QL-1110NWB', 'QL-1110NWBc'}
 _TIMEOUT = 0.5
+# A print waits longer for each answer than the status poll does. A Wi-Fi printer that goes quiet
+# for a second is usually still printing, and an answer missed at 0.5 s left its label unconfirmed.
+_PRINT_TIMEOUT = 1.5
 _CACHE_TTL = 5.0
 # A concurrent caller may reuse the previous reading this long while a probe is in flight.
 _STALE_LIMIT = 60.0
@@ -199,11 +202,11 @@ def parse_status(data):
     return result
 
 
-def _exchange(ip, port, request):
+def _exchange(ip, port, request, timeout=_TIMEOUT):
     # Numeric configured addresses avoid unbounded DNS resolution in status polling.
     address = ipaddress.ip_address(ip)
     family = socket.AF_INET6 if address.version == 6 else socket.AF_INET
-    deadline = monotonic() + _TIMEOUT
+    deadline = monotonic() + timeout
     def remaining():
         budget = deadline - monotonic()
         if budget <= 0:
@@ -218,9 +221,9 @@ def _exchange(ip, port, request):
         return sock.recv(4097)
 
 
-def _probe_value(ip, community, port=161, oid=_STATUS_OID):
+def _probe_value(ip, community, port=161, oid=_STATUS_OID, timeout=_TIMEOUT):
     request_id = secrets.randbelow(0x7ffffffe) + 1
-    packet = _exchange(ip, port, _request(request_id, community, oid))
+    packet = _exchange(ip, port, _request(request_id, community, oid), timeout)
     return _response(packet, request_id, community, oid)
 
 
@@ -299,14 +302,14 @@ def _panduit_probe(ip, community, port, model):
     return result
 
 
-def _probe(ip, community, port=161):
-    return parse_status(_probe_value(ip, community, port))
+def _probe(ip, community, port=161, timeout=_TIMEOUT):
+    return parse_status(_probe_value(ip, community, port, _STATUS_OID, timeout))
 
 
 def print_snapshot(printer):
     """Uncached independent GETs; unsupported counter never hides paper errors.
 
-    At most two .5s probes. No secrets or raw SNMP values leave this module.
+    At most two probes of _PRINT_TIMEOUT each. No secrets or raw SNMP values leave this module.
     """
     result = {'status': _unknown(), 'counter': None}
     if printer.model not in _MODELS or not printer.snmp_enabled:
@@ -316,11 +319,11 @@ def print_snapshot(printer):
     if not community or len(community) > 128:
         return result
     try:
-        result['status'] = _probe(printer.ip, community, printer.snmp_port)
+        result['status'] = _probe(printer.ip, community, printer.snmp_port, _PRINT_TIMEOUT)
     except (OSError, ValueError, OverflowError):
         pass
     try:
-        result['counter'] = _probe_value(printer.ip, community, printer.snmp_port, _COUNTER_OID)
+        result['counter'] = _probe_value(printer.ip, community, printer.snmp_port, _COUNTER_OID, _PRINT_TIMEOUT)
     except (OSError, ValueError, OverflowError):
         pass
     return result
