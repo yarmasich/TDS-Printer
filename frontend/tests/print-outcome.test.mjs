@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   causeOf, outcomeOf, outcomeFromCart, sentBlock, notSentBlock, uncertainBlock, lostBlock, unreadableBlock,
-  stripLine, rangeText, clockTime,
+  rangeText, clockTime,
 } from '../src/data/printOutcome.ts';
 import { batchView } from '../src/data/batchView.ts';
 
@@ -148,15 +148,12 @@ test('the lost and unreadable blocks keep their words', () => {
   assert.equal(unreadableBlock(1).body, 'This label may have printed. Check the printer.');
 });
 
-test('the last-batch strip: range, sent, where, and what is left to answer', () => {
+test('the batch range: first to last cable, or the text when there is no cable', () => {
   const cables = Array.from({ length: 12 }, (_, i) => item(i + 1, i + 1));
   const before = batchView(cables, station, [], {}, {});
   const result = { ok: 11, errors: [{ item_id: 12, error: 'x', uncertain: true }], log_ids: [], printers: [{ printer_name: 'Printer Test 150', sent: 11, failed: 1 }] };
   const outcome = outcomeOf(before, result, null);
   assert.equal(rangeText(outcome.submitted), '7.1 to 7.12');
-  assert.equal(stripLine(outcome, '10:42'), 'Last batch 10:42 · 7.1 to 7.12 · Sent 11 to Printer Test 150 · 1 unconfirmed');
-  const notSent = outcomeOf(before, { ok: 10, errors: [11, 12].map(id => ({ item_id: id, error: 'connect to x failed', uncertain: false })), log_ids: [] }, null);
-  assert.equal(stripLine(notSent, '10:42'), 'Last batch 10:42 · 7.1 to 7.12 · Sent 10 to Printer Test 150 · 2 not sent');
   assert.equal(rangeText([{ cable: '', text: 'EH1B' }]), 'EH1B');
   assert.equal(rangeText([]), '');
 });

@@ -16,10 +16,8 @@ withDefaults(
     text: string;
     /** The one button; none without it. */
     actionLabel?: string;
-    tone?: "danger" | "warn";
-    icon?: string;
   }>(),
-  { actionLabel: "", tone: "danger", icon: "pi pi-ban" },
+  { actionLabel: "" },
 );
 
 const emit = defineEmits<{ action: [] }>();
@@ -30,13 +28,12 @@ onMounted(() => {
   const active = document.activeElement;
   if (!active || active === document.body || !!active.closest(".print-panel .find")) button.value?.focus();
 });
-defineExpose({ focus: () => button.value?.focus() });
 </script>
 
 <template>
-  <section class="kiosk-notice" :data-tone="tone" role="alert" aria-labelledby="kiosk-notice-title">
+  <section class="kiosk-notice" role="alert" aria-labelledby="kiosk-notice-title">
     <div class="kiosk-notice__card">
-      <i :class="icon" class="kiosk-notice__icon" aria-hidden="true" />
+      <i class="pi pi-ban kiosk-notice__icon" aria-hidden="true" />
       <h2 id="kiosk-notice-title" class="kiosk-notice__title">{{ title }}</h2>
       <p class="kiosk-notice__text">{{ text }}</p>
       <button v-if="actionLabel" ref="button" type="button" class="kiosk-notice__btn" @click="emit('action')">
@@ -67,9 +64,6 @@ defineExpose({ focus: () => button.value?.focus() });
   box-shadow: inset 0 3px 0 var(--tds-danger), var(--tds-glass-shadow);
   text-align: center;
 }
-.kiosk-notice[data-tone="warn"] .kiosk-notice__card {
-  box-shadow: inset 0 3px 0 var(--tds-warn), var(--tds-glass-shadow);
-}
 .kiosk-notice__icon {
   display: grid;
   place-items: center;
@@ -79,10 +73,6 @@ defineExpose({ focus: () => button.value?.focus() });
   background: var(--tds-danger-soft);
   color: var(--tds-danger);
   font-size: 28px;
-}
-.kiosk-notice[data-tone="warn"] .kiosk-notice__icon {
-  background: var(--tds-warn-soft);
-  color: var(--tds-warn);
 }
 .kiosk-notice__title {
   max-width: 30ch;

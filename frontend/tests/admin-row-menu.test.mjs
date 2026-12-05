@@ -40,3 +40,9 @@ test('disabled and command pass through untouched', () => {
   item.command();
   assert.equal(ran, 1);
 });
+
+test('a disabled item can carry a note that says why', () => {
+  const [item] = rowMenuModel([{ label: 'Delete station…', icon: 'pi pi-trash', danger: true, disabled: true,
+    note: "Can't delete the last station", command: noop }]);
+  assert.equal(item.note, "Can't delete the last station");
+});

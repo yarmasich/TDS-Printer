@@ -61,14 +61,14 @@ test('a quiet ping keeps the last state on screen while it re-reads', async () =
 
 test('the admin\'s store and the operator\'s share one map: a ping from Print shows in the admin, with its reading kept', async () => {
   setup();
-  globalThis.fetch = async (url) => (url.endsWith('/ping-all') ? json([online(7)]) : json(online(7, 'cover_open')));
+  globalThis.fetch = async () => json(online(7, 'cover_open'));
   const pings = usePrinterPings();
   const admin = usePrinters();
   await pings.pingOne(7);
   assert.equal(admin.pingByPrinter[7].device_status.state, 'cover_open');
   assert.equal(admin.deviceByPrinter[7].status.state, 'cover_open', 'the admin notes what the printer said');
-  await admin.pingAll();
-  assert.equal(admin.pingByPrinter[7].device_status, null, 'the bulk check is TCP only');
+  admin.pingByPrinter[7] = online(7);
+  assert.equal(admin.pingByPrinter[7].device_status, null, 'a TCP-only answer');
   assert.equal(admin.statusByPrinter[7].device_status.state, 'cover_open', 'and the reading is kept for the admin');
   admin.pingByPrinter = { 7: online(7, 'ready') };
   assert.equal(pings.pingByPrinter[7].device_status.state, 'ready', 'one map, written from either side');

@@ -5,11 +5,14 @@
  *
  * The page lists the stations and opens one form, in a dialog, to create or
  * edit them. Three things it is careful about:
- *   - the first station switches the whole install to station sign-in and
- *     cannot be removed again (there is no delete), so the page says so while
- *     there are none and asks before creating that first one;
+ *   - the first station switches the whole install to station sign-in, so
+ *     the page says so while there are none and asks before creating that
+ *     first one; the last station cannot be deleted (its menu item says why),
+ *     so sign-in is never switched off by accident;
  *   - a new password or disabling a station signs the workstation out at
- *     once, so both say it before the request is sent;
+ *     once, so both say it before the request is sent; deleting one asks,
+ *     naming what goes with it (its waiting batches) and what stays (its
+ *     print history, under its name);
  *   - the list is read again every time the page is returned to, but never
  *     under an open form.
  *
@@ -40,8 +43,8 @@ import { confirmAction, confirmDanger } from "@/composables/adminConfirm";
 import { flashAdminTarget, useAdminTarget } from "@/composables/adminTarget";
 import type { AdminTarget } from "@/data/adminNav";
 import {
-  filterStations, filtersFromParams, saveOutcome, stationCounts, toggleOutcome,
-  type StationBody, type StationStatusFilter,
+  deleteBlocked, deleteFailure, deleteOutcome, deleteQuestion, filterStations, filtersFromParams, saveOutcome, stationCounts,
+  toggleOutcome, type StationBody, type StationStatusFilter,
 } from "@/data/stationAdmin";
 import { needsAttention, stationCoverage, type StationCoverage } from "@/data/stationCoverage";
 import { singleLeaveDecision } from "@/data/templateEditorSafety";
@@ -222,7 +225,7 @@ async function save(payload: { body: StationBody; passwordChanged: boolean }) {
         message:
           `${payload.body.display_name} is the first station. Once it exists, Print and Kiosk stop opening without a sign-in: ` +
           "every workstation has to sign in with a station account before it can print.\n\n" +
-          "This cannot be undone here. A station can be disabled but not deleted, and a disabled station still keeps sign-in required.",
+          "Sign-in stays required from then on: a disabled station keeps it on, and the last station cannot be deleted.",
         acceptLabel: "Add station and require sign-in",
       });
       if (!agreed) return;
@@ -247,9 +250,13 @@ async function save(payload: { body: StationBody; passwordChanged: boolean }) {
 // ── disable / enable from the row ───────────────────────────────────────────
 
 const toggling = ref<number | null>(null);
+/** The station whose delete is in flight (the row's menu). */
+const removing = ref<number | null>(null);
+/** A save, a switch or a delete holds the page; the row buttons wait for it. */
+const busy = computed(() => saving.value || toggling.value !== null || removing.value !== null);
 
 async function toggle(station: Station) {
-  if (toggling.value !== null || saving.value) return;
+  if (busy.value) return;
   toggling.value = station.id;
   try {
     if (station.enabled) {
@@ -280,6 +287,36 @@ async function toggle(station: Station) {
     });
   } finally {
     toggling.value = null;
+  }
+}
+
+// ── delete from the row's menu ──────────────────────────────────────────────
+
+async function remove(station: Station) {
+  if (busy.value) return;
+  // Of all stations, not only the ones the filters leave on screen. The menu
+  // item is disabled for the last one; this guards a stale menu.
+  const blocked = deleteBlocked(stations.value, station);
+  if (blocked) {
+    toast.add({ severity: "warn", summary: `Station “${station.display_name}” was not deleted`, detail: blocked, life: 10_000 });
+    return;
+  }
+  if (!(await confirmDanger(deleteQuestion(station)))) return;
+  if (busy.value) return;
+  removing.value = station.id;
+  try {
+    await api.delete(`/api/stations/${station.id}`);
+    stations.value = stations.value.filter(row => row.id !== station.id);
+    const outcome = deleteOutcome(station);
+    toast.add({ severity: "success", summary: outcome.summary, detail: outcome.detail, life: 8_000 });
+  } catch (error) {
+    const failure = deleteFailure(station, error);
+    toast.add({ severity: failure.severity, summary: failure.summary, detail: failure.detail, life: 10_000 });
+  } finally {
+    removing.value = null;
+    // Whatever the answer: the rail and Overview count stations, and the list settles what happened.
+    void overview.refresh();
+    refresh(true);
   }
 }
 
@@ -353,7 +390,7 @@ async function applyTarget() {
     toast.add({
       severity: "warn",
       summary: "Station not found",
-      detail: `There is no station with the id ${target.id}. It may belong to another install.`,
+      detail: `There is no station with the id ${target.id}. It may have been deleted, or the link is from another install. The list is up to date.`,
       life: 8_000,
     });
     return;
@@ -376,7 +413,7 @@ onMounted(() => {
 onActivated(() => {
   // Not under an open form (the pickers would change in the admin's hands)
   // and not across a request that is about to reload anyway.
-  if (dialogOpen.value || saving.value || toggling.value !== null) return;
+  if (dialogOpen.value || busy.value) return;
   refresh();
 });
 onDeactivated(() => {
@@ -402,7 +439,7 @@ useAdminTarget("stations", target => {
   >
     <template #actions>
       <PageStamp :at="loadedAt" />
-      <RefreshButton :loading="loading" :disabled="saving || toggling !== null" @click="refreshAll" />
+      <RefreshButton :loading="loading" :disabled="busy" @click="refreshAll" />
       <Button
         label="Add station"
         icon="pi pi-plus"
@@ -428,8 +465,8 @@ useAdminTarget("stations", target => {
     <AdminPanel v-if="loaded && !stations.length" title="The first station turns on station sign-in" tone="warn">
       <p class="stations-note">
         Print and Kiosk open on any workstation without a sign-in for now. As soon as one station exists, every
-        workstation has to sign in with a station account before it can print. A station can be disabled later but not
-        deleted, so this cannot be switched back from here.
+        workstation has to sign in with a station account before it can print, from then on: the last station cannot
+        be deleted.
       </p>
     </AdminPanel>
 
@@ -474,9 +511,11 @@ useAdminTarget("stations", target => {
           :coverage="coverage"
           :usage="usage"
           :toggling="toggling"
-          :locked="saving || toggling !== null"
+          :removing="removing"
+          :locked="busy"
           @edit="open"
           @toggle="toggle"
+          @remove="remove"
         />
       </template>
 

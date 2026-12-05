@@ -10,7 +10,7 @@
  * "It printed" and "It did not print" appear under a finger, so they ignore
  * input for CONFIRM_INERT_MS after the block appears.
  */
-import { ref, watch } from "vue";
+import { watch } from "vue";
 import type { AttentionBlock, BlockAction } from "@/data/batchPane";
 import { CONFIRM_INERT_MS } from "@/data/printPlan";
 
@@ -36,7 +36,6 @@ const ICONS: Record<AttentionBlock["kind"], string> = {
 
 /** When each block (or each label inside one) first appeared. */
 const appeared = new Map<string, number>();
-const busy = ref<string | null>(null);
 watch(
   () => props.blocks.flatMap((b) => [b.key, ...b.items.map((i) => `${b.key}:${i.itemId}`)]),
   (keys) => {
@@ -63,7 +62,6 @@ function leading(block: AttentionBlock): { id: string; rest: string } | null {
 }
 
 const actionBusy = (action: BlockAction) => action.id === "checkAgain" && action.printerId != null && !!props.checking?.(action.printerId);
-defineExpose({ busy });
 </script>
 
 <template>

@@ -9,7 +9,6 @@
  */
 import { KEYPAD_ROWS, keyLabel, type KeypadKey } from "@/data/cableKeypad";
 
-defineProps<{ disabled?: boolean }>();
 const emit = defineEmits<{ key: [key: KeypadKey] }>();
 
 const keys = KEYPAD_ROWS.flat();
@@ -25,7 +24,6 @@ const isMark = (k: KeypadKey) => k === "." || k === "-" || k === "," || k === "*
       class="keypad__key"
       :class="{ 'keypad__key--fn': k === 'back' || k === 'abc' || isMark(k), 'keypad__key--text': k === 'abc' }"
       :aria-label="keyLabel(k)"
-      :disabled="disabled"
       tabindex="-1"
       @pointerdown.prevent
       @mousedown.prevent
@@ -74,13 +72,9 @@ const isMark = (k: KeypadKey) => k === "." || k === "-" || k === "," || k === "*
 .keypad__key i {
   font-size: 22px;
 }
-.keypad__key:active:not(:disabled) {
+.keypad__key:active {
   background: var(--admin-accent-tint-strong);
   color: var(--tds-accent-ink);
-}
-.keypad__key:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .keypad__key:focus-visible {
   outline: 2px solid var(--tds-accent);

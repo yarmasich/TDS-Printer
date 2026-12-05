@@ -48,8 +48,6 @@ export interface PrinterWatch {
   isChecking(id: number): boolean;
   /** One fresh ping, shown as checking. Resolves null when it failed. */
   checkNow(id: number): Promise<PingResult | null>;
-  /** A quiet re-read of every watched printer (what the loop does). */
-  refresh(): Promise<void>;
   stop(): void;
 }
 
@@ -130,7 +128,6 @@ export function usePrinterWatch(deps: PrinterWatchDeps): PrinterWatch {
     failed,
     isChecking: (id) => !!busy[id],
     checkNow: (id) => (stopped ? Promise.resolve(null) : run(id, false)),
-    refresh,
     stop,
   };
 }

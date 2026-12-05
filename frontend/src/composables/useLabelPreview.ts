@@ -91,5 +91,5 @@ export function useLabelPreview(labelId: () => number | null | undefined, deps: 
 
   if (getCurrentScope()) onScopeDispose(() => controller?.abort());
 
-  return { preview, error, loading, load, reset };
+  return { preview, error, loading, load };
 }

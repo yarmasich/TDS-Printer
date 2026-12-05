@@ -7,9 +7,9 @@ from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.api import qr_labels, integrations, printers, templates, stations, history
 from app.auth_admin import require_admin
-from app.auth_apikey import require_api_key, generate_key
+from app.auth_apikey import generate_key
 from app.db import get_session
-from app.models import ApiKey, Printer, PrintLog, Template, Station
+from app.models import ApiKey, Printer, PrintLog, Template
 from app.printer import PrintError, ping_printer
 from app.schemas import PrinterPatch, TemplateCreate, TemplatePatch
 

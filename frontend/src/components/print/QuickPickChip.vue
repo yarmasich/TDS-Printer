@@ -8,9 +8,6 @@
  * badge, so the badge names the operator: "Badge at print").
  * `highlight` rings it in the accent: a label in the batch is a reprint and
  * no reason is set.
- *
- * Props and the v-model are the ones the old Print page used, so it keeps
- * working until that page is replaced.
  */
 import { computed, ref, useId } from "vue";
 import Popover from "primevue/popover";
@@ -29,7 +26,6 @@ const props = defineProps<{
   fixedIcon?: string;
   highlight?: boolean;
   disabled?: boolean;
-  placeholder?: string;
 }>();
 
 const emit = defineEmits<{ "update:modelValue": [value: string] }>();
@@ -76,7 +72,7 @@ function clear() {
   >
     <span class="qp__text">
       <small class="qp__label">{{ label }}</small>
-      <b class="qp__value">{{ modelValue || placeholder || "Not set" }}</b>
+      <b class="qp__value">{{ modelValue || "Not set" }}</b>
     </span>
     <i class="pi pi-chevron-down qp__icon" aria-hidden="true" />
   </button>

@@ -100,10 +100,6 @@ export function parsePanduitSku(name: string): PanduitSpec | null {
   };
 }
 
-export function formatInMm(inches: number): string {
-  return `${inches.toFixed(2)}″ (${(inches * 25.4).toFixed(1)} mm)`;
-}
-
 // ─────────────────────────────────────────────────────────────────────
 // Bitmap presets for SKUs we ship in default_templates.txt.
 //
@@ -227,6 +223,3 @@ export function findTemplatePreset(name: string): TemplatePreset | null {
   const key = `${m[1]!.toUpperCase()}${m[2]}X${m[3]}`;
   return TEMPLATE_PRESETS[key] ?? null;
 }
-
-/** SKU keys we have presets for — handy for UI listings. */
-export const TEMPLATE_PRESET_SKUS = Object.keys(TEMPLATE_PRESETS);

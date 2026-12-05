@@ -14,7 +14,7 @@ from sqlmodel import SQLModel, create_engine, select
 
 from app.api import cart
 from app.api import print as direct
-from app.models import CartItem, Label, PrintLog, Station
+from app.models import CartItem, Label, PrintLog
 from app.printer import PrintError
 from test_cart_jobs import db  # noqa: F401  (fixture)
 from test_station_projects import other, station  # noqa: F401  (fixture)

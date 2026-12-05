@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   brotherSwitchWarning, calibrationWarning, calibrationsAtRisk, deleteBlocked, deleteBlockers, deleteQuestion,
-  settingsFormProblems, settingsNumberProblem, testPrintBlocked, testPrintPlan, testPrintQuestion,
+  settingsFormProblems, testPrintBlocked, testPrintPlan, testPrintQuestion,
 } from '../src/data/printerActions.ts';
 
 const printer = (over = {}) => ({
@@ -150,26 +150,6 @@ test('other changes are free, and so is an unbound or unknown printer', () => {
 
 // ── the number fields of the settings dialog ────────────────────────────────
 
-test('a number outside what the server accepts blocks Save and says which field, instead of being changed', () => {
-  const numbers = (over = {}) => ({ port: 9100, snmp_port: 161, qr_label_length_mm: 60, ...over });
-  const all = { snmp: true, qrDefaults: true };
-  assert.equal(settingsNumberProblem(numbers(), all), '');
-  assert.equal(settingsNumberProblem(numbers({ port: 91000 }), all), 'Enter a port from 1 to 65535.');
-  assert.equal(settingsNumberProblem(numbers({ port: 0 }), all), 'Enter a port from 1 to 65535.');
-  assert.equal(settingsNumberProblem(numbers({ port: null }), all), 'Enter a port from 1 to 65535.', 'an emptied field');
-  assert.equal(settingsNumberProblem(numbers({ port: 65535 }), all), '');
-  assert.equal(settingsNumberProblem(numbers({ port: 1 }), all), '');
-  assert.equal(settingsNumberProblem(numbers({ snmp_port: 161000 }), all), 'Enter an SNMP port from 1 to 65535.');
-  assert.equal(settingsNumberProblem(numbers({ qr_label_length_mm: 20 }), all), 'Enter a default length from 30 to 200 mm.');
-  assert.equal(settingsNumberProblem(numbers({ qr_label_length_mm: 2000 }), all), 'Enter a default length from 30 to 200 mm.');
-  assert.equal(settingsNumberProblem(numbers({ qr_label_length_mm: 30 }), all), '');
-  assert.equal(settingsNumberProblem(numbers({ qr_label_length_mm: 200 }), all), '');
-  // In form order: the port comes first.
-  assert.equal(settingsNumberProblem(numbers({ port: 0, snmp_port: 0, qr_label_length_mm: 0 }), all), 'Enter a port from 1 to 65535.');
-  // A field the form does not show for this model is not the admin's to fix.
-  assert.equal(settingsNumberProblem(numbers({ snmp_port: 0, qr_label_length_mm: 0 }), { snmp: false, qrDefaults: false }), '');
-});
-
 test('Save reports each missing or refused value under its own field, in form order, as every admin dialog does', () => {
   const ok = {
     name: 'WS1', brand: 'panduit', model: 'DP4300H', validSelection: true, ip: '10.0.0.5', port: 9100, snmp_port: 161, qr_label_length_mm: 60,
@@ -192,6 +172,11 @@ test('Save reports each missing or refused value under its own field, in form or
     { field: 'snmp_port', message: 'Enter an SNMP port from 1 to 65535.' },
     { field: 'qr_label_length_mm', message: 'Enter a default length from 30 to 200 mm.' },
   ]);
+  // The bounds themselves are accepted; an emptied number field is refused, not filled in.
+  for (const edge of [{ port: 1 }, { port: 65535 }, { qr_label_length_mm: 30 }, { qr_label_length_mm: 200 }]) {
+    assert.deepEqual(settingsFormProblems({ ...ok, ...edge }, all), [], JSON.stringify(edge));
+  }
+  assert.deepEqual(settingsFormProblems({ ...ok, port: null }, all), [{ field: 'port', message: 'Enter a port from 1 to 65535.' }], 'an emptied field');
   // A field the form does not show is not the admin's to fix.
   assert.deepEqual(settingsFormProblems({ ...ok, snmp_port: 0, qr_label_length_mm: 0 }, { snmp: false, qrDefaults: false }), []);
 });

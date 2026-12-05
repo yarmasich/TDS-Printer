@@ -16,8 +16,6 @@ defineProps<{
   count: string;
   canClear?: boolean;
   locked?: boolean;
-  /** A step is running (badge): no closing by Escape or a tap outside. */
-  busy?: boolean;
 }>();
 
 const emit = defineEmits<{ clear: []; show: []; hide: [] }>();
@@ -31,7 +29,6 @@ defineSlots<{ default?(): unknown; footer?(): unknown }>();
     title="This batch"
     :description="count"
     placement="bottom"
-    :dismissable="!busy"
     :return-focus="false"
     @show="emit('show')"
     @hide="emit('hide')"

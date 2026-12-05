@@ -1,11 +1,8 @@
 import { readApiError } from "./errors";
 import { readWhy, retryAfterSeconds, whyFor, type SignInWhy } from "@/data/signIn";
 /**
- * Tiny typed fetch wrapper. Used by stores and components.
- *
- * Once ``npm run gen:api`` is run against a live backend the project can
- * migrate to ``openapi-fetch`` for end-to-end typing — for now we use the
- * hand-written DTOs in ``./types.ts``.
+ * Tiny typed fetch wrapper. Used by stores and components. Responses are
+ * typed with the hand-written DTOs in ``./types.ts``.
  */
 
 /**

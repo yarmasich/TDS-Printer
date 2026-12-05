@@ -2,9 +2,9 @@
 /**
  * The stations as rows: who signs in, the printers it may use (default
  * marked, each with its LED), the projects it sees, whether it is enabled,
- * and the row's actions. Under a row, when the station cannot print some of
- * its disciplines or makes the operator pick a printer, the reason and the
- * way to fix it.
+ * and the row's actions (Delete is in the row's menu, as on every admin
+ * list). Under a row, when the station cannot print some of its disciplines
+ * or makes the operator pick a printer, the reason and the way to fix it.
  *
  * A table at desktop widths; below that each row stacks into a card inside
  * the same panel (the breakpoints follow the width the list really has, not
@@ -14,11 +14,13 @@ import { computed } from "vue";
 import Button from "primevue/button";
 import type { PingResult, PrinterUsage } from "@/api/types";
 import EntityLink from "@/components/admin/ui/EntityLink.vue";
+import RowMenu from "@/components/admin/ui/RowMenu.vue";
 import StatusChip from "@/components/admin/ui/StatusChip.vue";
 import {
   coverageGroups, coverageLine, gapSummary, listNames,
   type CoverageDiscipline, type CoverageGroup, type StationCoverage,
 } from "@/data/stationCoverage";
+import { deleteBlocked } from "@/data/stationAdmin";
 import type { Station } from "@/stores/stationAuth";
 import PrinterChip from "./PrinterChip.vue";
 
@@ -31,11 +33,25 @@ const props = defineProps<{
   usage: readonly PrinterUsage[] | null;
   /** The station whose Disable / Enable request is in flight. */
   toggling: number | null;
+  /** The station whose delete request is in flight. */
+  removing: number | null;
   /** Another action holds the page; the row buttons wait for it. */
   locked: boolean;
 }>();
 
-const emit = defineEmits<{ edit: [station: Station]; toggle: [station: Station] }>();
+const emit = defineEmits<{ edit: [station: Station]; toggle: [station: Station]; remove: [station: Station] }>();
+
+function menuItems(station: Station) {
+  const blocked = deleteBlocked(props.stations, station);
+  return [{
+    label: "Delete station…",
+    icon: "pi pi-trash",
+    danger: true,
+    disabled: blocked !== null,
+    note: blocked ?? undefined,
+    command: () => emit("remove", station),
+  }];
+}
 
 /** How many discipline names a gap spells out before it counts the rest. */
 const NAMED = 6;
@@ -161,6 +177,12 @@ const rows = computed(() =>
               :disabled="locked && toggling !== row.station.id"
               @click="emit('toggle', row.station)"
             />
+            <RowMenu
+              :label="row.station.display_name"
+              :items="menuItems(row.station)"
+              :loading="removing === row.station.id"
+              :disabled="locked && removing !== row.station.id"
+            />
           </div>
         </div>
 
@@ -227,7 +249,7 @@ const rows = computed(() =>
 <style scoped>
 /* A size container: the rows follow the width the list really has. */
 .stations {
-  --cols: minmax(10rem, 1.15fr) minmax(12rem, 2fr) minmax(9rem, 1.35fr) 6.5rem 11.75rem;
+  --cols: minmax(10rem, 1.15fr) minmax(12rem, 2fr) minmax(9rem, 1.35fr) 6.5rem 14.375rem;
   container-type: inline-size;
   min-width: 0;
 }

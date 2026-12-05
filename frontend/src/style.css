@@ -66,8 +66,7 @@ body {
               p-select-overlay p-select-option \
               p-multiselect p-multiselect-sm p-multiselect-lg \
               p-multiselect-label p-multiselect-overlay p-multiselect-option \
-              p-popover p-menu-overlay p-tieredmenu-overlay p-contextmenu \
-              p-datepicker-panel p-autocomplete-overlay p-checkbox-input \
+              p-popover p-menu-overlay p-checkbox-input \
               p-datatable p-datatable-header-cell p-datatable-tbody \
               p-datatable-tfoot p-datatable-footer \
               p-datatable-paginator-bottom p-datatable-row-toggle-button \
@@ -404,37 +403,12 @@ body {
 }
 
 /* `inline` substitutes the value into each utility instead of adding a second
-   layer of indirection, so `bg-surface` resolves straight to `var(--tds-*)`
+   layer of indirection, so `bg-glass` resolves straight to `var(--tds-glass)`
    and flips with the rule above. It also keeps Tailwind from tree-shaking a
    token that only a scoped `<style>` block references. */
 @theme inline {
-  --color-surface: var(--tds-surface);
-  --color-surface-hover: var(--tds-surface-hover);
-  --color-sunken: var(--tds-sunken);
-  --color-muted: var(--tds-muted);
   --color-edge: var(--tds-edge);
-  --color-edge-strong: var(--tds-edge-strong);
   --color-ink: var(--tds-ink);
-  --color-ink-2: var(--tds-ink-2);
-  --color-ink-3: var(--tds-ink-3);
-  --color-ink-4: var(--tds-ink-4);
-  --color-accent: var(--tds-accent);
-  --color-accent-ink: var(--tds-accent-ink);
-  --color-accent-soft: var(--tds-accent-soft);
-  --color-accent-soft-hover: var(--tds-accent-soft-hover);
-  --color-accent-edge: var(--tds-accent-edge);
-  --color-danger: var(--tds-danger);
-  --color-danger-soft: var(--tds-danger-soft);
-  --color-danger-edge: var(--tds-danger-edge);
-  --color-warn: var(--tds-warn);
-  --color-warn-soft: var(--tds-warn-soft);
-  --color-warn-edge: var(--tds-warn-edge);
-  --color-ok: var(--tds-ok);
-  --color-ok-soft: var(--tds-ok-soft);
-  --color-ok-solid: var(--tds-ok-solid);
-  --color-badge: var(--tds-badge);
-  --color-badge-soft: var(--tds-badge-soft);
-  --color-selected: var(--tds-selected);
   /* Admin glass surfaces. Translucent: use them on the admin backdrop only,
      and never stack one glass on another for a text surface. */
   --color-glass: var(--tds-glass);

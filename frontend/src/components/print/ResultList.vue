@@ -172,7 +172,7 @@ function onKey(row: { hit: SearchHit; index: number; action: RowAction }, key: R
   }
 }
 
-defineExpose({ focusFirst, focusRow });
+defineExpose({ focusFirst });
 </script>
 
 <template>

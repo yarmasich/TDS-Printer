@@ -16,7 +16,7 @@ from datetime import datetime, timezone, timedelta
 from enum import Enum
 from typing import Optional
 
-from sqlmodel import Field, Relationship, SQLModel, UniqueConstraint
+from sqlmodel import Field, SQLModel, UniqueConstraint
 from sqlalchemy import Column, JSON, CheckConstraint, Index
 
 

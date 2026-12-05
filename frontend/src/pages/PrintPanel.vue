@@ -681,7 +681,7 @@ onBeforeUnmount(() => {
           @added="focusSearch"
         />
 
-        <StartPanel v-else-if="body === 'start'" :kiosk="kiosk" :touch="touch" :trunked="trunked" :print-key="printKey">
+        <StartPanel v-else-if="body === 'start'" :touch="touch" :trunked="trunked" :print-key="printKey">
           <template v-if="place === 'start'" #keypad>
             <CableKeypad @key="onKeypad" />
           </template>

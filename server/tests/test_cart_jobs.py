@@ -7,7 +7,7 @@ from sqlalchemy import event
 from sqlmodel import SQLModel, Session, create_engine, delete, select
 
 from app.api import cart
-from app.models import CartItem, DataHall, Discipline, Label, Printer, PrintLog, Project, Template
+from app.models import CartItem, DataHall, Discipline, Label, Printer, Project, Template
 from app.printer import PrintError
 
 

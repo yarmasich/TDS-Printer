@@ -137,7 +137,7 @@ function chooseBundle(name: string) {
   emit("bundle", name);
 }
 
-defineExpose({ focus, applyKey, typeChar, refocus, element: input });
+defineExpose({ focus, applyKey, typeChar, refocus });
 </script>
 
 <template>

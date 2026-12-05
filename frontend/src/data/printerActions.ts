@@ -190,20 +190,12 @@ const whole = (value: unknown, min: number, max: number) =>
   typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 
 /**
- * Why Save must wait for a number the server would refuse (PrinterBase in
- * server/app/schemas.py), in form order; empty when there is none. The
- * fields keep what was typed: a port of 91000 is a slip for 9100, and quietly
- * saving 65535 instead would leave the printer offline with nothing said.
- * `shown` names the sections the form shows for this model; a hidden field
- * is not the admin's to fix.
+ * The numbers the server would refuse (PrinterBase in server/app/schemas.py),
+ * in form order. The fields keep what was typed: a port of 91000 is a slip
+ * for 9100, and quietly saving 65535 instead would leave the printer offline
+ * with nothing said. `shown` names the sections the form shows for this
+ * model; a hidden field is not the admin's to fix.
  */
-export function settingsNumberProblem(
-  form: { [K in keyof NumberFields]?: number | null },
-  shown: { snmp: boolean; qrDefaults: boolean },
-): string {
-  return numberProblems(form, shown)[0]?.message ?? '';
-}
-
 function numberProblems(
   form: { [K in keyof NumberFields]?: number | null },
   shown: { snmp: boolean; qrDefaults: boolean },

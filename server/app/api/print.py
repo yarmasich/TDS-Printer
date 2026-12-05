@@ -13,7 +13,7 @@ from ..db import get_session
 from ..models import Discipline, Label, PrintLog, Printer, Template
 from ..station_routing import allowed_printers, select_printer
 from ..station_scope import require_label
-from ..printer import PrintError, render_and_send, render_label_png
+from ..printer import PrintError, render_and_send
 from ..schemas import TemplateInput
 from ..calibration import render_preview_png
 

@@ -131,11 +131,6 @@ def resolve_employee(code: str | None) -> 'OperatorIdentity':
         raise _unavailable() from None
 
 
-def resolve_full_name(code: str | None) -> str:
-    """Compatibility helper; printing uses the complete stable employee identity."""
-    return resolve_employee(code).name
-
-
 def label_project(session: Session, label: Label | None) -> Project | None:
     """None whenever the chain to a project is broken, so a batch can report the
     single unprintable row instead of refusing every row with it."""

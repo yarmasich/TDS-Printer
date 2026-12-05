@@ -1,5 +1,4 @@
 export type IntegrationScope = 'policy.read' | 'policy.write' | 'print';
-export type PrinterPurpose = 'cable_labels' | 'qr_labels';
 const scopes: readonly string[] = ['policy.read', 'policy.write', 'print'];
 
 export function keyRequest(name: string, selected: readonly string[]): {name: string; scopes: IntegrationScope[]} {

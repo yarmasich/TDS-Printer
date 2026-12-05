@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   emptyStationForm, filterStations, filtersFromParams, generatePassword, keepDefaultPrinter,
   printerLed, projectOptions, saveOutcome, signOutWarning, stationBody, stationCounts, stationForm,
-  stationFormChanged, stationFormProblems, toggleOutcome,
+  stationFormChanged, stationFormProblems, toggleOutcome, deleteQuestion, deleteOutcome, deleteFailure, deleteBlocked,
 } from '../src/data/stationAdmin.ts';
 
 const station = (over = {}) => ({
@@ -175,6 +175,64 @@ test('the result names what happened: saved, disabled, enabled, password changed
 test('the quick switch reports the same outcomes as the form', () => {
   assert.deepEqual(toggleOutcome(station({ enabled: false })), saveOutcome({ before: station(), saved: station({ enabled: false }), passwordChanged: false, first: false }));
   assert.deepEqual(toggleOutcome(station()), saveOutcome({ before: station({ enabled: false }), saved: station(), passwordChanged: false, first: false }));
+});
+
+// ── deleting a station ──────────────────────────────────────────────────────
+
+test('the delete question names the station and says what happens to its tablets, history and batches', () => {
+  assert.deepEqual(deleteQuestion(station()), {
+    header: 'Delete station “Plano desk 1”?',
+    message:
+      'Tablets signed in as plano1 are signed out at their next action and cannot sign in again.\n\n' +
+      'Its print history stays in History under the name Plano desk 1. Any labels waiting in its batches are removed.',
+    acceptLabel: 'Delete station',
+  });
+  // A disabled station is asked about the same way: any station can be deleted.
+  assert.equal(deleteQuestion(station({ enabled: false })).acceptLabel, 'Delete station');
+});
+
+test('the last station cannot be deleted: its menu item says why', () => {
+  const one = station({ id: 1 });
+  const two = station({ id: 2, username: 'plano2', display_name: 'Plano desk 2' });
+  assert.equal(deleteBlocked([one], one),
+    "Can't delete the last station: Print and Kiosk would open without sign-in. Add another station first.");
+  assert.equal(deleteBlocked([one, two], one), null);
+  assert.equal(deleteBlocked([one, two], two), null);
+  // Counted over every station, not only the ones a filter leaves on screen: the page passes them all.
+  assert.match(deleteQuestion(one).message, /^Tablets signed in as /);
+  assert.doesNotMatch(deleteQuestion(one).message, /last station/);
+});
+
+test('the toast after a delete names the station', () => {
+  assert.deepEqual(deleteOutcome(station()), {
+    summary: 'Station “Plano desk 1” deleted', detail: 'Its print history stays under its name.' });
+});
+
+test('a refused delete says why, in the server\'s sentence', () => {
+  const busy = Object.assign(new Error('Plano desk 1 is printing right now. Wait for its print job to finish, then delete the station.'), { status: 409 });
+  assert.deepEqual(deleteFailure(station(), busy), {
+    severity: 'error',
+    summary: 'Station “Plano desk 1” was not deleted',
+    detail: 'Plano desk 1 is printing right now. Wait for its print job to finish, then delete the station.',
+  });
+  const plain = Object.assign(new Error('Internal Server Error'), { status: 500 });
+  assert.equal(deleteFailure(station(), plain).detail, 'Internal Server Error.', 'a bare reason becomes a sentence');
+});
+
+test('a station deleted elsewhere is reported as gone, not as a failure', () => {
+  assert.deepEqual(deleteFailure(station(), Object.assign(new Error('Station not found'), { status: 404 })), {
+    severity: 'warn',
+    summary: 'Station “Plano desk 1” was already deleted',
+    detail: 'It was deleted elsewhere, perhaps in another tab. The list is up to date.',
+  });
+});
+
+test('no answer from the server leaves the outcome open, and the list settles it', () => {
+  assert.deepEqual(deleteFailure(station(), new TypeError('Failed to fetch')), {
+    severity: 'error',
+    summary: 'No answer about station “Plano desk 1”',
+    detail: 'The server did not answer. The list is read again: if the station is still in it, it was not deleted.',
+  });
 });
 
 // ── small helpers ───────────────────────────────────────────────────────────

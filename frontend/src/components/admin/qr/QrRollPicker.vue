@@ -18,12 +18,11 @@ defineProps<{
   detected: QrRollId | null;
 }>();
 
-const emit = defineEmits<{ "update:modelValue": [id: QrRollId]; pick: [id: QrRollId] }>();
+const emit = defineEmits<{ pick: [id: QrRollId] }>();
 
 const name = useId();
 
 function choose(id: QrRollId) {
-  emit("update:modelValue", id);
   emit("pick", id);
 }
 

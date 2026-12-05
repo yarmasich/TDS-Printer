@@ -1,16 +1,19 @@
 """Admin station provisioning and separate operator sign-in."""
 import secrets
-from fastapi import APIRouter, Depends, HTTPException, Request
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, ConfigDict
-from sqlalchemy import update
+from sqlalchemy import Integer, cast, delete, func, update
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, select
 from ..auth_admin import require_admin
 from ..auth_station import (OperatorCredentials, create_station_token, hash_password,
                             verify_password, resolve_operator, stations_required)
 from ..db import get_session
+from ..importer import begin_label_mutation
 from ..login_limits import LoginLimiter
-from ..models import Printer, Project, Station, StationPrinter, StationProject
+from ..models import (CLAIM_EXPIRY, CartItem, Printer, PrintLog, Project, Station, StationPrinter,
+                      StationProject)
 from ..station_routing import allowed_printers
 
 router = APIRouter(prefix='/api/stations', tags=['stations'], dependencies=[Depends(require_admin)])
@@ -112,10 +115,27 @@ def save(row, db, printer_ids=None, *, default_changed=False, project_ids=None):
 def list_stations(db: Session = Depends(get_session)):
     return [dto(row, db) for row in db.exec(select(Station).order_by(Station.display_name)).all()]
 
+def _unused_id(db) -> int:
+    """An id past every station and past every id a history row or a cart still names.
+
+    SQLite hands a deleted station's id to the next one when it was the
+    highest. delete_station clears what names it, but a request of that
+    station already under way (a print on the wire, a label being queued)
+    writes under the old id afterwards; the next station must not see it.
+    """
+    rest = func.substr(CartItem.session_id, len('station:') + 1)  # cart_sid: "station:<id>:<hash>"
+    in_carts = cast(func.substr(rest, 1, func.instr(rest, ':') - 1), Integer)
+    return 1 + max(db.exec(select(func.max(Station.id))).one() or 0,
+                   db.exec(select(func.max(PrintLog.station_id))).one() or 0,
+                   db.exec(select(func.max(in_carts)).where(CartItem.session_id.startswith('station:'))).one() or 0)
+
 @router.post('')
 def create_station(body: StationCreate, db: Session = Depends(get_session)):
     values = body.model_dump(exclude={'password', 'printer_ids', 'project_ids'})
-    return save(Station(**values, password_hash=hash_password(body.password), session_version=secrets.token_hex(16)), db,
+    password_hash = hash_password(body.password)
+    # BEGIN IMMEDIATE: two creates at once must not pick the same id.
+    begin_label_mutation(db)
+    return save(Station(**values, id=_unused_id(db), password_hash=password_hash, session_version=secrets.token_hex(16)), db,
                 body.printer_ids, default_changed=True, project_ids=body.project_ids)
 
 @router.patch('/{station_id}')
@@ -138,6 +158,51 @@ def update_station(station_id: int, body: StationPatch, db: Session = Depends(ge
         setattr(row, key, value)
     return save(row, db, body.printer_ids,
                 default_changed="default_printer_id" in values, project_ids=body.project_ids)
+
+@router.delete('/{station_id}', status_code=204)
+def delete_station(station_id: int, db: Session = Depends(get_session)) -> Response:
+    """Deletes a station, enabled or not, in one transaction.
+
+    Its allowed printers and projects go (explicitly: an older database may
+    lack the ON DELETE CASCADE), and so do the rows waiting in its carts,
+    uncertain ones included (history already holds what was sent). Its print
+    history stays under its name with the id cleared, so a later station that
+    SQLite gives the same id never sees it. Tokens signed for it are refused
+    from now on: the lookup by id fails, and a new station on the same id has
+    a new session_version.
+
+    Refused for the last station (without one, Print and Kiosk open without
+    a sign-in), and while one of its print jobs is running: deleting the cart under a
+    live job would lose what it is still sending. A claim nobody renewed for
+    CLAIM_EXPIRY is an interrupted job (the cart's own sweep says so) and goes.
+    """
+    try:
+        # BEGIN IMMEDIATE: no cart can be claimed between the check and the delete.
+        begin_label_mutation(db)
+        row = db.get(Station, station_id)
+        if not row:
+            raise HTTPException(404, 'Station not found')
+        # Without a station Print and Kiosk open without a sign-in: the last one stays.
+        if db.exec(select(Station.id).where(Station.id != station_id).limit(1)).first() is None:
+            raise HTTPException(409, "Can't delete the last station: Print and Kiosk would open "
+                                     'without sign-in. Add another station first.')
+        # Station carts are namespaced "station:<id>:<hash>" (auth_station.cart_sid).
+        carts = CartItem.session_id.startswith(f'station:{station_id}:', autoescape=True)
+        live = datetime.now(timezone.utc) - CLAIM_EXPIRY
+        if db.exec(select(CartItem.id).where(carts, CartItem.status == 'printing',
+                                             CartItem.claimed_at >= live).limit(1)).first() is not None:
+            raise HTTPException(409, f'{row.display_name} is printing right now. '
+                                     'Wait for its print job to finish, then delete the station.')
+        db.exec(delete(CartItem).where(carts))
+        db.exec(delete(StationPrinter).where(StationPrinter.station_id == station_id))
+        db.exec(delete(StationProject).where(StationProject.station_id == station_id))
+        db.exec(update(PrintLog).where(PrintLog.station_id == station_id).values(station_id=None))
+        db.delete(row)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return Response(status_code=204)
 
 @auth_router.get('/status')
 def status(db: Session = Depends(get_session)):
