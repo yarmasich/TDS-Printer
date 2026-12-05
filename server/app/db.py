@@ -3,7 +3,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 from sqlalchemy import event
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, create_engine
 
 SERVER_DIR = Path(__file__).resolve().parent.parent
 # Alembic imports this module without importing app.main. Load the same

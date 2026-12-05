@@ -35,7 +35,7 @@ import QuickPickChip from "@/components/print/QuickPickChip.vue";
 import RecentDrawer from "@/components/print/RecentDrawer.vue";
 import { usePrintSessionContext } from "@/composables/usePrintSession";
 import { useOperatorLayout } from "@/composables/useOperatorLayout";
-import { provideOperatorBar, useOperatorBar } from "@/composables/useOperatorBar";
+import { provideOperatorBar } from "@/composables/useOperatorBar";
 import { useOperatorCatalogue } from "@/composables/useOperatorCatalogue";
 import type { PrinterWatch } from "@/composables/usePrinterWatch";
 import { choiceMemory } from "@/data/operatorContext";
@@ -64,7 +64,6 @@ const props = defineProps<{
 
 const session = usePrintSessionContext();
 const layout = useOperatorLayout();
-const bar = useOperatorBar();
 const catalogue = useOperatorCatalogue();
 const cart = useCart(session.mode);
 const stationAuth = useStationAuth();
@@ -156,7 +155,7 @@ watch(
 );
 
 const groups = computed(() => view.value.groups);
-const empty = computed(() => (view.value.total === 0 ? emptyView(bar.value.destination) : null));
+const empty = computed(() => (view.value.total === 0 ? emptyView() : null));
 const count = computed(() => countLine(view.value));
 const canClear = computed(() => cart.items.length > 0);
 
@@ -496,15 +495,6 @@ onBeforeUnmount(() => {
             @check-again="checkNow"
           />
           <template v-if="empty">
-            <BatchGroup
-              v-if="empty.group"
-              :group="empty.group"
-              :pings="pings"
-              :checking="isChecking(empty.group.printer!.id)"
-              :kiosk="kiosk"
-              :noticed="noticed"
-              @check-again="checkNow"
-            />
             <p class="bp__empty"><b>{{ empty.title }}</b>{{ empty.body }}</p>
           </template>
         </div>
@@ -580,15 +570,6 @@ onBeforeUnmount(() => {
           @check-again="checkNow"
         />
         <template v-if="empty">
-          <BatchGroup
-            v-if="empty.group"
-            :group="empty.group"
-            :pings="pings"
-            :checking="isChecking(empty.group.printer!.id)"
-            :kiosk="kiosk"
-            :noticed="noticed"
-            @check-again="checkNow"
-          />
           <p class="bp__empty"><b>{{ empty.title }}</b>{{ empty.body }}</p>
         </template>
         <template #footer>

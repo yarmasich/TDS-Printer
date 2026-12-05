@@ -51,7 +51,7 @@ def test_legacy_key_cannot_read_scoped(scope):
     assert c.get('/api/v1/integrations/configuration',headers={'X-API-Key':legacy}).status_code==403
 
 from unittest.mock import patch
-from app.models import DataHall, Discipline, Label, Template, PrintLog, IntegrationPrintRequest, PolicyAudit, ProjectPrinterAssignment
+from app.models import DataHall, Discipline, Label, Template, PrintLog, PolicyAudit
 from app.api import integrations, qr_labels, printers as printer_api
 from app.auth_admin import require_admin
 from sqlmodel import select

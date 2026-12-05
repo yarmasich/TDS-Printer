@@ -245,6 +245,75 @@ export function toggleOutcome(saved: Station): StationOutcome {
   return saveOutcome({ before: { ...saved, enabled: !saved.enabled }, saved, passwordChanged: false, first: false });
 }
 
+// ── deleting a station ──────────────────────────────────────────────────────
+// DELETE /api/stations/{id}: its tokens stop working, its waiting cart rows go,
+// its print history keeps the name with the id cleared. Refused (409, with a
+// sentence) while one of its print jobs is running; 404 once it is gone.
+
+const sentence = (text: string) => (/[.!?…]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
+/**
+ * Why a station cannot be deleted, or null. The last station stays: without
+ * one, Print and Kiosk open on any workstation without a sign-in (owner,
+ * 2026-12-05). The server refuses it with the same sentence (409). `all` is
+ * every station, not only the ones the filters leave on screen.
+ */
+export function deleteBlocked(all: readonly Pick<Station, 'id'>[], station: Pick<Station, 'id'>): string | null {
+  return all.some(other => other.id !== station.id)
+    ? null
+    : "Can't delete the last station: Print and Kiosk would open without sign-in. Add another station first.";
+}
+
+/** The red question before a delete. */
+export function deleteQuestion(station: Station): { header: string; message: string; acceptLabel: string } {
+  const name = station.display_name;
+  return {
+    header: `Delete station “${name}”?`,
+    message:
+      `Tablets signed in as ${station.username} are signed out at their next action and cannot sign in again.\n\n` +
+      `Its print history stays in History under the name ${name}. Any labels waiting in its batches are removed.`,
+    acceptLabel: 'Delete station',
+  };
+}
+
+/** The toast after a delete. */
+export function deleteOutcome(station: Station): StationOutcome {
+  return {
+    summary: `Station “${station.display_name}” deleted`,
+    detail: 'Its print history stays under its name.',
+  };
+}
+
+/**
+ * The toast when a delete did not go through. The server's sentence says why
+ * (a print job of the station is running); a 404 means it is already gone;
+ * without an HTTP status the request may or may not have arrived, so the page
+ * reads the list again and the list says which.
+ */
+export function deleteFailure(station: Station, error: unknown): StationOutcome & { severity: 'warn' | 'error' } {
+  const name = station.display_name;
+  const status = typeof (error as { status?: unknown } | null)?.status === 'number' ? (error as { status: number }).status : null;
+  if (status === 404) {
+    return {
+      severity: 'warn',
+      summary: `Station “${name}” was already deleted`,
+      detail: 'It was deleted elsewhere, perhaps in another tab. The list is up to date.',
+    };
+  }
+  if (status === null) {
+    return {
+      severity: 'error',
+      summary: `No answer about station “${name}”`,
+      detail: 'The server did not answer. The list is read again: if the station is still in it, it was not deleted.',
+    };
+  }
+  return {
+    severity: 'error',
+    summary: `Station “${name}” was not deleted`,
+    detail: sentence(error instanceof Error ? error.message : String(error)),
+  };
+}
+
 // ── small helpers ───────────────────────────────────────────────────────────
 
 /** No i, l, o, 0 or 1: the password is read off this screen and typed on a tablet. */

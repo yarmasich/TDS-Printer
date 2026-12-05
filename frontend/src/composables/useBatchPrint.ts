@@ -389,5 +389,3 @@ export function useBatchPrint(deps: BatchPrintDeps) {
     run, choose, confirm: confirmReview, cancel, removeRow, clearBatch, resolve,
   };
 }
-
-export type BatchPrint = ReturnType<typeof useBatchPrint>;

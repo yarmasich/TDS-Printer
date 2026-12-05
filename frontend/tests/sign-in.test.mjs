@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  readWhy, reasonText, whyFor, destination, modeOf, targetLine, countdown, retryAfterSeconds,
+  readWhy, reasonText, whyFor, destination, modeOf, countdown, retryAfterSeconds,
   signInError, loginStep, createRetry, gateLine, RETRY_SECONDS,
   LAST_MODE_KEY, readLastMode, writeLastMode, LAST_USER_KEY, readLastUser, writeLastUser,
   OP_RETURN_KEY, saveReturn, readReturn, elsewhereTarget,
@@ -69,16 +69,6 @@ test('after sign-in: the redirect when it is Print or Kiosk, otherwise the mode 
   assert.equal(destination(undefined, 'nonsense'), '/');
   assert.equal(modeOf('/'), 'print');
   assert.equal(modeOf('/kiosk'), 'kiosk');
-});
-
-test('the target line names the mode, then the site and the kept batch when known', () => {
-  assert.equal(targetLine('/'), 'After sign-in: Print.');
-  assert.equal(targetLine('/kiosk', 'Nscale · 16K-EW-LS', 3), 'After sign-in: Kiosk · Nscale · 16K-EW-LS. The 3 labels in the batch are kept.');
-  assert.equal(targetLine('/', 'Nscale · 16K-EW-LS', 1), 'After sign-in: Print · Nscale · 16K-EW-LS. The 1 label in the batch is kept.');
-  assert.equal(targetLine('/', '', 2), 'After sign-in: Print. The 2 labels in the batch are kept.');
-  assert.equal(targetLine('/kiosk', '  ', 0), 'After sign-in: Kiosk.');
-  assert.equal(targetLine('/kiosk', null, -4), 'After sign-in: Kiosk.');
-  assert.equal(targetLine('/kiosk', undefined, Number.NaN), 'After sign-in: Kiosk.');
 });
 
 // ── refusals ────────────────────────────────────────────────────────────
@@ -239,16 +229,18 @@ test('the last station username is kept trimmed; a blank one is forgotten', () =
   assert.doesNotThrow(() => writeLastUser(throwing, 'x'));
 });
 
-test('the return state is the page\'s own: mode, query, site and batch, dropped when stale or malformed', () => {
+test('the return state is the page\'s own: mode and query only (no site, no batch: the sign-in page names no project), dropped when stale or malformed', () => {
   const s = memory();
   const now = Date.parse('2026-12-05T10:00:00Z');
   assert.equal(readReturn(s, now), null);
   saveReturn(s, { mode: 'kiosk', query: '7.1-12', site: 'Nscale · 16K-EW-LS', batch: 3, stationId: 4 }, now);
   assert.equal(OP_RETURN_KEY, 'tds-op-return');
-  assert.deepEqual(readReturn(s, now + 1000), { mode: 'kiosk', query: '7.1-12', site: 'Nscale · 16K-EW-LS', batch: 3, stationId: 4, at: now });
+  assert.deepEqual(readReturn(s, now + 1000), { mode: 'kiosk', query: '7.1-12', stationId: 4, at: now });
+  // Nothing about the site or the batch is kept on the device for the sign-in page.
+  assert.doesNotMatch(s.map.get(OP_RETURN_KEY), /Nscale|site|batch/);
   // Partial: what is missing reads empty.
   saveReturn(s, { mode: 'print' }, now);
-  assert.deepEqual(readReturn(s, now), { mode: 'print', query: '', site: '', batch: 0, stationId: null, at: now });
+  assert.deepEqual(readReturn(s, now), { mode: 'print', query: '', stationId: null, at: now });
   // A day later it is not where anyone left off.
   assert.equal(readReturn(s, now + 13 * 3600_000), null);
   for (const bad of ['{', '[]', 'null', JSON.stringify({ mode: 'admin', at: now }), JSON.stringify({ mode: 'print' })]) {
@@ -256,7 +248,7 @@ test('the return state is the page\'s own: mode, query, site and batch, dropped 
     assert.equal(readReturn(s, now), null, bad);
   }
   s.setItem(OP_RETURN_KEY, JSON.stringify({ mode: 'print', query: 7, site: {}, batch: '3', stationId: 'x', at: now }));
-  assert.deepEqual(readReturn(s, now), { mode: 'print', query: '', site: '', batch: 0, stationId: null, at: now });
+  assert.deepEqual(readReturn(s, now), { mode: 'print', query: '', stationId: null, at: now });
   saveReturn(s, null, now);
   assert.equal(s.map.has(OP_RETURN_KEY), false);
   assert.equal(readReturn(throwing, now), null);

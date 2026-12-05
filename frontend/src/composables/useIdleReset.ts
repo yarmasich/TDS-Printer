@@ -145,5 +145,5 @@ export function useIdleReset(deps: IdleResetDeps) {
   }
   if (getCurrentScope()) onScopeDispose(stop);
 
-  return { poke, stop };
+  return { stop };
 }

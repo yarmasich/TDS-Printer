@@ -13,7 +13,6 @@ import { computed } from "vue";
 import { grammar } from "@/data/findPane";
 
 const props = defineProps<{
-  kiosk?: boolean;
   /** The site's discipline links trunks: "one leg", "whole trunk". */
   trunked?: boolean;
   /** The print shortcut as this platform writes it: "Ctrl+Enter" or "⌘ Enter". */
@@ -21,8 +20,6 @@ const props = defineProps<{
   /** Touch: no keyboard hints. */
   touch?: boolean;
 }>();
-
-// Kept declared while PrintPanel still listens for it; the hint no longer emits it.
 
 defineSlots<{ keypad?(): unknown }>();
 

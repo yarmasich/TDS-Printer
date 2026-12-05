@@ -208,5 +208,3 @@ export function useBatchAdd(deps: BatchAddDeps) {
     failure: failure as Readonly<Ref<string>>,
   };
 }
-
-export type BatchAdd = ReturnType<typeof useBatchAdd>;

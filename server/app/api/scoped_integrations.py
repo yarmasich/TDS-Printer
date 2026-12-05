@@ -22,7 +22,6 @@ from .integrations import (_catalog_entry, ApiBatchPrintRequest, ApiBatchPrintRe
                           _plan_batch, _print_label, _printer_counter)
 
 PURPOSES = ('cable_labels', 'qr_labels')
-SCOPES = {'policy.read', 'policy.write', 'print'}
 # Advertised in /configuration so a caller sends optional request fields only
 # to a server that accepts them (request bodies forbid unknown fields).
 CAPABILITIES = ('policy.external_project_name', 'print.progress')

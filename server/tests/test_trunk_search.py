@@ -4,7 +4,7 @@ The newest 16K-EW-LS leg labels read "... SU1 | 16K-EW-LS |" with no number,
 so a text search for "1.5" can never find leg 5 of trunk 1.
 """
 import pytest
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel import Session, SQLModel, create_engine
 
 from app.api.labels import search
 from app.models import DataHall, Discipline, Label, Project

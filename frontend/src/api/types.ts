@@ -219,37 +219,6 @@ export interface PrintAllResult {
   printers?: { printer_name: string; sent: number; failed: number }[];
 }
 
-/** POST /api/cart/batch: `items` are only the rows this request queued. */
-export interface CartBatchResult {
-  added: number;
-  skipped: number;
-  items: CartItem[];
-}
-
-/** One row of GET /api/cart/recent: this station's own label prints, newest first. */
-export interface RecentPrint {
-  id: number;
-  /** UTC, ISO 8601 with its offset ("…+00:00"). */
-  ts: string;
-  /** ok = sent, error = not sent, uncertain = may have printed. */
-  status: "ok" | "error" | "uncertain";
-  /** Null for rows older than the column, or when that label no longer reads as printed: offer no "Print again" then. */
-  label_id: number | null;
-  discipline_id: number | null;
-  discipline_name: string | null;
-  /** The label's Trunk# / Leg # columns, given with label_id. */
-  trunk_no: string | null;
-  leg_no: string | null;
-  left_text: string;
-  right_text: string;
-  template_name: string;
-  printer_name: string;
-  project_name: string;
-  operator: string;
-  reason: string;
-  error: string;
-}
-
 export interface Reason {
   id: number;
   text: string;

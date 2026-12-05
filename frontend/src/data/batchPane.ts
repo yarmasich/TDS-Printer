@@ -15,14 +15,14 @@
  */
 import type { CartItem, Project } from '@/api/types';
 import type { PrintResultState } from '@/composables/useBatchPrint';
-import { groupState, type BatchFold, type BatchGroup, type BatchRow, type BatchView, type ChoiceNeeded, type PrinterRef, type UncertainRow } from './batchView';
+import { type BatchFold, type BatchGroup, type BatchRow, type BatchView, type ChoiceNeeded, type PrinterRef, type UncertainRow } from './batchView';
 import { CONFIRM_INERT_MS, type PrintButtonState, type PrintHold, type ReviewQuestion } from './printPlan';
 import {
   clockTime, lostBlock, notSentBlock, rangeText, sentBlock, STORE_UNREAD_MARK, uncertainBlock, unreadableBlock,
   type NotSent, type Outcome, type OutcomeLabel,
 } from './printOutcome';
 import { printAgainIds, type RecentBatch, type RecentLabel } from './recentBatches';
-import { ledFor, type BarDestination, type LedTone } from './operatorShell';
+import { ledFor, type LedTone } from './operatorShell';
 
 /** The all-sent block folds into the strip on the kiosk after this long. */
 export const SENT_FOLD_KIOSK_MS = 90_000;
@@ -92,9 +92,10 @@ export interface GroupContext {
 export function groupHead(group: BatchGroup, context: GroupContext = {}): GroupHead {
   const base = { count: group.count, pulse: false, checkable: false, printerId: null as number | null, word: '', remedy: '' };
   if (group.printer) {
-    const led = ledFor({ tone: group.tone });
+    const led = ledFor({ tone: group.tone, label: group.stateWord });
     return {
-      ...base, title: group.printer.name, word: group.stateWord, led: led.tone, pulse: led.pulse,
+      // The bar's chip says the printer's state; a group says it only when it holds the print.
+      ...base, title: group.printer.name, word: group.held ? group.stateWord : '', led: led.tone, pulse: led.pulse,
       remedy: group.remedy, checkable: group.held, printerId: group.printer.id,
     };
   }
@@ -215,24 +216,15 @@ export function removalOrder(row: Pick<BatchRow, 'ids'>): number[] {
   return [...row.ids].sort((a, b) => b - a);
 }
 
-export interface EmptyView { group: BatchGroup | null; title: string; body: string }
+export interface EmptyView { title: string; body: string }
 
 /**
- * An empty batch: the printer this site prints on (the bar's destination) as
- * an empty group, so the operator sees where labels will come out and, when
- * it is faulted, the remedy; then one sentence.
+ * An empty batch: one sentence. No printer group: the bar's chip already names
+ * the site's printer and its state, and a fault is in the notice row (owner,
+ * 2026-12-05: the state was said in three places).
  */
-export function emptyView(destination: BarDestination | null | undefined): EmptyView {
-  const words = { title: 'Nothing to print yet', body: 'Labels you add appear here, under the printer they will come out of.' };
-  if (destination?.kind !== 'printer') return { group: null, ...words };
-  const printer = { id: destination.printerId, name: destination.name };
-  return {
-    group: {
-      key: `p:${printer.id}`, printer, needsChoice: null, problem: null, rows: [], folded: [], count: 0,
-      ...groupState(printer, destination.ping),
-    },
-    ...words,
-  };
+export function emptyView(): EmptyView {
+  return { title: 'Nothing to print yet', body: 'Labels you add appear here, under the printer they will come out of.' };
 }
 
 /** A reprint is queued, reasons exist and none is set: the Reason picker asks to be set. */
@@ -545,7 +537,7 @@ export function barSummary(view: BatchView): BarSummary {
   const worst = going.find(g => !g.ready) ?? null;
   if (going.length === 1 || worst) {
     const g = worst ?? going[0]!;
-    return { title, line: `${g.printer!.name} · ${g.stateWord}`, led: ledFor({ tone: g.tone }).tone };
+    return { title, line: `${g.printer!.name} · ${g.stateWord}`, led: ledFor({ tone: g.tone, label: g.stateWord }).tone };
   }
   return { title, line: `${going.length} printers · Ready`, led: 'ok' };
 }

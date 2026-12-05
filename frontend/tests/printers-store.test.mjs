@@ -1,8 +1,8 @@
 /**
  * The shared printers store (src/stores/printers.ts). Print and Kiosk use
  * `loadAll` and `pingOne`; the admin adds a check of every printer that reads
- * the device state too, and one status per printer that a later TCP-only
- * bulk check cannot flatten back to "online".
+ * the device state too, and one status per printer that a later ping without
+ * a device reading cannot flatten back to "online".
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -75,17 +75,6 @@ test('pingOne can re-read quietly: the last state stays on screen until the answ
   gate.resolve();
   await pending;
   assert.equal(store.pingByPrinter[1].ok, false);
-});
-
-test('pingAll restores every pill when the bulk check fails', async () => {
-  setup();
-  globalThis.fetch = async () => json({detail: 'boom'}, 500);
-  const store = usePrinters();
-  store.printers = [printer(1), printer(2)];
-  store.pingByPrinter = {1: offline(1)};
-  await assert.rejects(store.pingAll(), /boom/);
-  assert.equal(store.pingByPrinter[1].ok, false);
-  assert.equal(2 in store.pingByPrinter, false);
 });
 
 // ── the admin's check of every printer ──────────────────────────────────────
@@ -211,7 +200,7 @@ test('statusByPrinter keeps the device state through a TCP-only bulk check', asy
   await store.checkAll();
   assert.equal(store.statusByPrinter[1].device_status.state, 'cover_open');
 
-  // The shell's minute tick: ping-all knows only that the printer answers.
+  // A TCP-only answer knows only that the printer answers.
   store.pingByPrinter[1] = online(1);
   store.pingByPrinter[2] = offline(2);
   assert.equal(store.pingByPrinter[1].device_status, null, 'the raw ping is what the server sent');

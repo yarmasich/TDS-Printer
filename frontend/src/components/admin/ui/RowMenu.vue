@@ -78,7 +78,10 @@ defineExpose({ hide });
     <template #item="{ item, props: slot }">
       <a class="row-menu__item" :data-danger="item.danger ? '' : undefined" v-bind="slot.action">
         <i :class="item.icon" aria-hidden="true" />
-        <span>{{ item.label }}</span>
+        <span class="row-menu__text">
+          <span class="row-menu__label">{{ item.label }}</span>
+          <small v-if="item.note" class="row-menu__note">{{ item.note }}</small>
+        </span>
       </a>
     </template>
   </Menu>
@@ -103,5 +106,33 @@ defineExpose({ hide });
 }
 .row-menu__item[data-danger] i {
   color: inherit;
+}
+.row-menu__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+/* Why a disabled item cannot be used: read in ink (see the unscoped rule below). */
+.row-menu__note {
+  max-width: 18rem;
+  color: var(--tds-ink-2);
+  font-size: 12.5px;
+  line-height: 1.35;
+  white-space: normal;
+}
+</style>
+
+<!-- PrimeVue fades a whole disabled item (.p-disabled { opacity }). An item
+     that says why it is disabled keeps its note readable: only its icon and
+     label fade. Unscoped because the <li> is PrimeVue's; every selector names
+     this component's own classes. -->
+<style>
+html.tds-admin .p-menu-item.p-disabled:has(.row-menu__note) {
+  opacity: 1;
+}
+html.tds-admin .p-menu-item.p-disabled:has(.row-menu__note) .row-menu__item > i,
+html.tds-admin .p-menu-item.p-disabled:has(.row-menu__note) .row-menu__label {
+  opacity: 0.55;
 }
 </style>

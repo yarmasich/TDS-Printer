@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  checkSite, kioskView, setupProjects, setupDisciplines, canStart, changeSiteQuestion, siteLine, barSiteFor,
+  checkSite, kioskView, setupProjects, setupDisciplines, canStart, changeSiteQuestion, barSiteFor,
 } from '../src/data/kioskSite.ts';
 
 const projects = [{ id: 1, name: 'Nscale' }, { id: 2, name: 'XAI' }];
@@ -74,12 +74,6 @@ test('the bar reads the site, or "Site unavailable" once it is gone, and nothing
   assert.deepEqual(barSiteFor({ projectId: 1, disciplineId: 99 }, projects, disciplines, halls), { state: 'gone' });
   assert.equal(barSiteFor({ projectId: 1, disciplineId: 7 }, null, null, null), undefined);
   assert.equal(barSiteFor(null, projects, disciplines, halls), undefined);
-});
-
-test('the site as the sign-in line reads it: project and discipline', () => {
-  assert.equal(siteLine({ projectId: 1, disciplineId: 7 }, projects, disciplines, halls), 'Nscale · 16K-EW-LS');
-  assert.equal(siteLine({ projectId: 1, disciplineId: 99 }, projects, disciplines, halls), '');
-  assert.equal(siteLine(null, projects, disciplines, halls), '');
 });
 
 // ── setup lists ─────────────────────────────────────────────────────────

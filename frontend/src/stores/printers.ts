@@ -50,7 +50,7 @@ export const usePrinters = defineStore("printers", () => {
   const printers = ref<Printer[]>([]);
   /** printer_id → what the printer last reported over SNMP, and when. Fed
    * by every `/ping` answer (`pingOne` here or on Print, `checkAll`) and by
-   * `recordStatus`, never by the TCP-only `pingAll`. */
+   * `recordStatus`. */
   const deviceByPrinter = ref<Record<number, DeviceReading>>({});
   /** True while `checkAll` is asking the printers. */
   const checking = ref(false);
@@ -61,10 +61,10 @@ export const usePrinters = defineStore("printers", () => {
 
   /**
    * The status the admin shows for each printer: its latest ping, with the
-   * last SNMP reading kept (for three minutes at most) when a later
-   * TCP-only answer (`pingAll`) has nothing to say about the device. The
-   * admin itself asks with `checkAll`, whose answers carry the reading: the
-   * shell runs it every minute (stores/adminOverview.ts), so the reading is
+   * last SNMP reading kept (for three minutes at most) when the ping in the
+   * map has nothing to say about the device (data/printerReading.ts). The
+   * admin asks with `checkAll`, whose answers carry the reading: the shell
+   * runs it every minute (stores/adminOverview.ts), so the reading is
    * renewed rather than kept. Print and Kiosk keep reading what `pingOne`
    * returns.
    */
@@ -122,21 +122,6 @@ export const usePrinters = defineStore("printers", () => {
       return res;
     } catch (error) {
       if (pingByPrinter.value[printerId] === null) restorePing(printerId, previous);
-      throw error;
-    }
-  }
-
-  async function pingAll(): Promise<PingResult[]> {
-    // mark all checking
-    const previous = { ...pingByPrinter.value };
-    const marked = printers.value.map((p) => p.id);
-    for (const id of marked) pingByPrinter.value[id] = null;
-    try {
-      const arr = await api.get<PingResult[]>("/api/printers/ping-all");
-      for (const r of arr) pingByPrinter.value[r.printer_id] = r;
-      return arr;
-    } catch (error) {
-      for (const id of marked) if (pingByPrinter.value[id] === null) restorePing(id, previous[id]);
       throw error;
     }
   }
@@ -201,6 +186,6 @@ export const usePrinters = defineStore("printers", () => {
 
   return {
     printers, pingByPrinter, deviceByPrinter, checking, checkedAt, statusByPrinter,
-    loadAll, noteReading, restorePing, pingOne, readPing, pingAll, checkAll, recordStatus, forget,
+    loadAll, pingOne, checkAll, recordStatus, forget,
   };
 });

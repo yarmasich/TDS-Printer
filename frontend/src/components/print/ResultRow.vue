@@ -103,7 +103,7 @@ function onClick(event: MouseEvent) {
   emit("sticker");
 }
 
-defineExpose({ focus: () => el.value?.focus({ preventScroll: false }), element: el });
+defineExpose({ focus: () => el.value?.focus({ preventScroll: false }) });
 </script>
 
 <template>

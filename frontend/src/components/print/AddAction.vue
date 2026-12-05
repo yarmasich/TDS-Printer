@@ -48,19 +48,12 @@ function toggle(event: MouseEvent) {
   }
   menu.value?.show(event, event.currentTarget as HTMLElement);
 }
-
-const main = ref<HTMLButtonElement | null>(null);
-const root = ref<HTMLElement | null>(null);
-/** Focus the action: its main button, else the first one that takes input (the stepper's "+"). */
-defineExpose({
-  focus: () => (main.value ?? root.value?.querySelector<HTMLButtonElement>("button:not(:disabled)"))?.focus(),
-});
 </script>
 
 <template>
-  <div ref="root" class="add-action" :class="{ 'add-action--long': long }">
+  <div class="add-action" :class="{ 'add-action--long': long }">
     <div v-if="action.kind === 'add' || action.kind === 'addAgain'" class="act-split" :class="{ 'act-split--one': !action.trunk }">
-      <button ref="main" type="button" class="act-split__main" :aria-label="`${addLabel} ${name}`.trim()" @click="emit('add', 'none')">
+      <button type="button" class="act-split__main" :aria-label="`${addLabel} ${name}`.trim()" @click="emit('add', 'none')">
         <i class="pi pi-plus" aria-hidden="true" /><span>{{ addLabel }}</span>
       </button>
       <template v-if="action.trunk">
@@ -100,7 +93,7 @@ defineExpose({
       </button>
     </div>
 
-    <button v-else-if="action.kind === 'resolve'" ref="main" type="button" class="act-resolve" @click="emit('resolve')">
+    <button v-else-if="action.kind === 'resolve'" type="button" class="act-resolve" @click="emit('resolve')">
       <i class="pi pi-question-circle" aria-hidden="true" /><span>Resolve</span>
     </button>
 

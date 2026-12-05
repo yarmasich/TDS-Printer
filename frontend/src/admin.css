@@ -248,13 +248,6 @@ html.tds-admin {
   --p-overlay-navigation-shadow: var(--admin-overlay-shadow);
   --p-menu-background: var(--admin-overlay);
   --p-menu-border-radius: 12px;
-  --p-tieredmenu-background: var(--admin-overlay);
-  --p-tieredmenu-border-radius: 12px;
-  --p-contextmenu-background: var(--admin-overlay);
-  --p-contextmenu-border-radius: 12px;
-  --p-datepicker-panel-background: var(--admin-overlay);
-  --p-datepicker-panel-border-radius: 12px;
-  --p-tooltip-border-radius: 8px;
 
   --p-list-padding: 4px;
   --p-list-option-border-radius: 8px;
@@ -461,24 +454,6 @@ html.tds-admin {
   --p-toast-secondary-shadow: var(--admin-overlay-shadow);
   --p-toast-secondary-close-button-hover-background: var(--admin-hover);
   --p-toast-secondary-close-button-focus-ring-color: var(--tds-accent);
-
-  /* ── PrimeVue: Tag, on the same opaque soft tints as the status chips ── */
-  --p-tag-border-radius: 999px;
-  --p-tag-font-size: 0.78125rem;
-  --p-tag-font-weight: 600;
-  --p-tag-padding: 0.1875rem 0.5625rem;
-  --p-tag-primary-background: var(--tds-accent-soft);
-  --p-tag-primary-color: var(--tds-accent-ink);
-  --p-tag-info-background: var(--tds-accent-soft);
-  --p-tag-info-color: var(--tds-accent-ink);
-  --p-tag-secondary-background: var(--tds-muted);
-  --p-tag-secondary-color: var(--tds-ink-2);
-  --p-tag-success-background: var(--tds-ok-soft);
-  --p-tag-success-color: var(--tds-ok);
-  --p-tag-warn-background: var(--tds-warn-soft);
-  --p-tag-warn-color: var(--tds-warn);
-  --p-tag-danger-background: var(--tds-danger-soft);
-  --p-tag-danger-color: var(--tds-danger);
 }
 
 /* Dark: the filled primary is the bright accent with dark ink (8.3:1), which
@@ -678,12 +653,8 @@ html.tds-admin .admin-target-flash {
   html.tds-admin .p-drawer,
   html.tds-admin .p-select-overlay,
   html.tds-admin .p-multiselect-overlay,
-  html.tds-admin .p-autocomplete-overlay,
   html.tds-admin .p-popover,
-  html.tds-admin .p-menu-overlay,
-  html.tds-admin .p-tieredmenu-overlay,
-  html.tds-admin .p-contextmenu,
-  html.tds-admin .p-datepicker-panel {
+  html.tds-admin .p-menu-overlay {
     backdrop-filter: var(--admin-blur);
   }
 

@@ -184,5 +184,3 @@ export function useBatchProgress(deps: BatchProgressDeps) {
     recover, update: schedule, stop,
   };
 }
-
-export type BatchProgress = ReturnType<typeof useBatchProgress>;

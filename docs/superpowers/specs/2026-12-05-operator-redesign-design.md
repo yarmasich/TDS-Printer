@@ -103,6 +103,19 @@ These override anything below that disagrees; the sections below have been edite
      the separate "Sticker" link is gone; Right arrow still opens it from the keyboard. Desk: number | two
      pictures | chips | Add. Touch, kiosk and phones: number and Add on top, the two pictures across the row
      under them. Done in ResultRow.vue and StickerPreview.vue.
+   - **The station sign-in page names no project or site** (owner, 14:50): the "After sign-in: Print · Nscale ·
+     16K-EW-LS. The 3 labels in the batch are kept." line is gone; only the reason stays. tds-op-return keeps the
+     mode and the typed query only (no site, no batch count). targetLine, returnSite and siteLine were removed.
+   - **A printer's state is said in the bar** (owner, 15:00, "статус в трех местах"): an empty batch is only
+     "Nothing to print yet" (no printer group); a group with labels shows the printer's name, LED and count, and
+     its state word only when that printer holds the print (a fault). Done in batchPane.ts and BatchPane.vue.
+   - **Printing is green; other printers are named** (owner, 15:10, "yellow in two places, green in the middle"):
+     operator LEDs show printing and busy as green, as the admin does; only low supplies are amber (operatorShell
+     ledFor, which also takes the pill label). The bar names up to two other printers; more become one
+     "N printers" pill with the worst LED (barPrinters, worstLed). Supersedes the "LED only under 1920px" rule.
+   - **A printing printer's LED blinks** (owner, 15:20): ledFor returns pulse for printing and busy; StatusLed
+     blinks a lit LED that pulses (1.1 s), keeps the ring for an unlit one (checking), and stands still with the
+     ring under prefers-reduced-motion.
 
 ## Intent
 

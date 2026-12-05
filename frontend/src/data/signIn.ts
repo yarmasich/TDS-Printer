@@ -74,14 +74,6 @@ export function destination(redirect: unknown, lastMode: unknown): OperatorPath 
   return lastMode === "kiosk" ? "/kiosk" : "/";
 }
 
-/** "After sign-in: Kiosk · Nscale · 16K-EW-LS. The 3 labels in the batch are kept." */
-export function targetLine(to: OperatorPath, site?: string | null, batchCount?: number | null): string {
-  const where = [to === "/kiosk" ? "Kiosk" : "Print", (site ?? "").trim()].filter(Boolean).join(" · ");
-  const n = Number.isFinite(batchCount) && (batchCount as number) > 0 ? Math.floor(batchCount as number) : 0;
-  const kept = n === 1 ? " The 1 label in the batch is kept." : n > 1 ? ` The ${n} labels in the batch are kept.` : "";
-  return `After sign-in: ${where}.${kept}`;
-}
-
 // ── refusals ────────────────────────────────────────────────────────────
 
 /** "0:42" from seconds, rounded up; never below zero. */
@@ -298,10 +290,11 @@ export function writeLastUser(storage: StorageLike | null | undefined, username:
 }
 
 /**
- * sessionStorage `tds-op-return`: where the operator was, written by the Print
- * and Kiosk pages as it changes, read by the sign-in page (the target line)
- * and by the page again after sign-in (the typed query). The batch itself is
- * on the server; `batch` is only its count, for the sentence.
+ * sessionStorage `tds-op-return`: the mode and the typed query, written by the
+ * Print and Kiosk pages as they change and read by the page again after
+ * sign-in, so the query comes back. The sign-in page names no project or site
+ * and keeps nothing about the batch (owner, 2026-12-05); the batch itself is
+ * on the server.
  */
 export const OP_RETURN_KEY = "tds-op-return";
 /** Older than this it is not where anyone left off. */
@@ -311,10 +304,6 @@ export interface OpReturn {
   mode: OperatorMode;
   /** The search text as typed. */
   query: string;
-  /** The site as the line shows it: "Nscale · 16K-EW-LS". */
-  site: string;
-  /** Labels in the batch. */
-  batch: number;
   stationId: number | null;
   /** When it was written (ms). */
   at: number;
@@ -322,15 +311,14 @@ export interface OpReturn {
 
 export function saveReturn(
   storage: StorageLike | null | undefined,
-  value: (Partial<Omit<OpReturn, "at">> & { mode: OperatorMode }) | null,
+  // Older callers may still pass a site or a batch: they are not kept.
+  value: (Partial<Omit<OpReturn, "at">> & { mode: OperatorMode; site?: unknown; batch?: unknown }) | null,
   now: number = Date.now(),
 ) {
   if (!value) return write(storage, OP_RETURN_KEY, null);
   const record: OpReturn = {
     mode: value.mode,
     query: value.query ?? "",
-    site: value.site ?? "",
-    batch: value.batch ?? 0,
     stationId: value.stationId ?? null,
     at: now,
   };
@@ -353,8 +341,6 @@ export function readReturn(storage: StorageLike | null | undefined, now: number 
   return {
     mode: o.mode,
     query: typeof o.query === "string" ? o.query : "",
-    site: typeof o.site === "string" ? o.site : "",
-    batch: typeof o.batch === "number" && Number.isFinite(o.batch) && o.batch > 0 ? Math.floor(o.batch) : 0,
     stationId: typeof o.stationId === "number" && Number.isFinite(o.stationId) ? o.stationId : null,
     at: o.at,
   };

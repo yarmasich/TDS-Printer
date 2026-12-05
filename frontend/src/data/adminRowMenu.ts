@@ -16,6 +16,8 @@ export interface RowMenuItem {
   /** Destroys something: placed last, after a separator, in danger ink. */
   danger?: boolean;
   disabled?: boolean;
+  /** A short line under the label: why a disabled item cannot be used. */
+  note?: string;
   command: () => void;
 }
 

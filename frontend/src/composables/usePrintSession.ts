@@ -115,7 +115,6 @@ export function usePrintSession(deps: PrintSessionDeps = {}) {
     const remembered = deps.pickerMemory?.read() ?? {};
     const operator = ref(remembered.operator ?? '');
     const reason = ref(remembered.reason ?? '');
-    const lastOutcome = shallowRef<Outcome | null>(null);
     let drawnAt = 0;
     let released = true;
 
@@ -166,7 +165,6 @@ export function usePrintSession(deps: PrintSessionDeps = {}) {
     });
 
     function record(outcome: Outcome) {
-      lastOutcome.value = outcome;
       localRecent().record(outcome, clock.now());
       void refreshRecent();
     }
@@ -356,7 +354,6 @@ export function usePrintSession(deps: PrintSessionDeps = {}) {
       enter, enterReleased, printShortcut,
       pendingIds, addAll, addQuestion: addQuestion as Readonly<Ref<AddQuestion | null>>, confirmAdd, cancelAdd, add,
       view, print, progress, printButton: button, operator, reason,
-      lastOutcome: lastOutcome as Readonly<Ref<Outcome | null>>,
       recent: recent as Readonly<Ref<RecentResult>>, refreshRecent, lastBatch, sentToday, printAgain,
       leftover: leftover as Readonly<Ref<{ count: number; since: string } | null>>, idleReset, keepLeftover, clearLeftover,
     };
@@ -368,7 +365,7 @@ export function usePrintSession(deps: PrintSessionDeps = {}) {
   }
   if (getCurrentScope()) onScopeDispose(dispose);
 
-  return { ...built, dispose };
+  return built;
 }
 
 export type PrintSession = ReturnType<typeof usePrintSession>;

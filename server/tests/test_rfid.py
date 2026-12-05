@@ -166,7 +166,7 @@ def test_lookup_protocol_preserves_zeros_and_does_not_follow_redirects(monkeypat
     opener = MagicMock()
     opener.open.return_value = response
     with patch.object(rfid, 'build_opener', return_value=opener) as build:
-        assert rfid.resolve_full_name(' 001234\r\n') == 'Jane Worker'
+        assert rfid.resolve_employee(' 001234\r\n').name == 'Jane Worker'
     request = opener.open.call_args.args[0]
     from urllib.parse import parse_qs, urlsplit
     assert request.method == 'GET' and request.data is None
@@ -188,7 +188,7 @@ def test_invalid_directory_response_fails_closed(monkeypatch, payload, status):
     with patch.object(rfid, 'build_opener') as build:
         build.return_value.open.return_value = response
         with pytest.raises(HTTPException) as exc:
-            rfid.resolve_full_name('001234')
+            rfid.resolve_employee('001234')
         assert exc.value.status_code == status
         assert '001234' not in exc.value.detail
 
@@ -224,7 +224,7 @@ def test_malformed_http_fails_closed(monkeypatch):
     with patch.object(rfid, 'build_opener') as build:
         build.return_value.open.side_effect = BadStatusLine('001234')
         with pytest.raises(HTTPException) as exc:
-            rfid.resolve_full_name('001234')
+            rfid.resolve_employee('001234')
         assert exc.value.status_code == 503
         assert '001234' not in exc.value.detail
 

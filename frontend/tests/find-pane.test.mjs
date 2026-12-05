@@ -499,12 +499,3 @@ test('what a key does to a result (a row or the one-hit hero): Enter never copie
   }
 });
 
-// ── where Print was, for the sign-in page (tds-op-return) ──────────────────
-
-test('the sign-in page names the Print site as the chip does: project and discipline, or the wider scope', async () => {
-  const { returnSite } = await import('../src/data/findPane.ts');
-  assert.equal(returnSite({ state: 'chosen', projectName: 'Nscale', hallName: '8k&16k', disciplineName: '16K-EW-LS' }), 'Nscale · 16K-EW-LS');
-  assert.equal(returnSite({ state: 'wide', projectName: 'Nscale', hallName: '', disciplineName: '' }), 'All of Nscale');
-  assert.equal(returnSite({ state: 'wide', projectName: '', hallName: '', disciplineName: '' }), 'Everything this station can see');
-  for (const state of ['none', 'gone']) assert.equal(returnSite({ state, projectName: 'Nscale', hallName: '', disciplineName: 'X' }), '');
-});

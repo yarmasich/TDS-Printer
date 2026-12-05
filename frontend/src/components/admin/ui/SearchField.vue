@@ -22,11 +22,6 @@ function clear() {
   model.value = "";
   input.value?.focus();
 }
-
-defineExpose({
-  /** For a page that wants "/" or a shortcut to jump to its filter. */
-  focus: () => input.value?.focus(),
-});
 </script>
 
 <template>

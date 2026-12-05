@@ -62,7 +62,7 @@ import { showBatch } from "@/data/batchPane";
 import type { KeypadKey } from "@/data/cableKeypad";
 import {
   findBody, hintParts, hintWarn, keypadPlace, nothingFound, offline, printerChoices, readbackHint, readbackLeft,
-  returnSite, searchFailure, siteDestination, sitePanel, stripShown, typeAnywhere, looksOffline, type FieldKey,
+  searchFailure, siteDestination, sitePanel, stripShown, typeAnywhere, looksOffline, type FieldKey,
 } from "@/data/findPane";
 import { barSite, checkSite, choiceMemory, pickerMemory, readSite, sessionSite, writeSite, type SiteChoice } from "@/data/operatorContext";
 import { noticeFor } from "@/data/operatorShell";
@@ -498,22 +498,20 @@ provideOperatorBar(() => ({
   ...(kiosk ? {} : { site: catalogue.state.ready ? barSite(check.value) : undefined, openSite }),
 }));
 
-// ── where Print was, for the sign-in page and after it ──────────────────
+// ── the typed query, back after sign-in ─────────────────────────────────
 
 /**
- * The typed query, the site and the batch count, for the sign-in page's line
- * ("After sign-in: Print · Nscale · 16K-EW-LS. The 3 labels in the batch are
- * kept.") and for this page after sign-in (tds-op-return, sessionStorage).
- * The kiosk writes its own (KioskPanel). Signing out empties the local batch
- * first: nothing is written once the station is gone.
+ * The typed query, for this page after sign-in (tds-op-return,
+ * sessionStorage). The kiosk writes its own (KioskPanel). Nothing about the
+ * site or the batch: the sign-in page names no project.
  */
 if (!kiosk) {
   watch(
-    () => [query.value, siteState.value === "ready" ? returnSite(check.value) : "", cart.items.length] as const,
-    ([text, where, batch]) => {
+    () => query.value,
+    (text) => {
       if (!stationAuth.station) return;
       try {
-        saveReturn(sessionStorage, { mode: "print", query: text, site: where, batch, stationId });
+        saveReturn(sessionStorage, { mode: "print", query: text, stationId });
       } catch {
         /* storage refused: the sign-in page just says "Print" */
       }
@@ -681,7 +679,7 @@ onBeforeUnmount(() => {
           @added="focusSearch"
         />
 
-        <StartPanel v-else-if="body === 'start'" :kiosk="kiosk" :touch="touch" :trunked="trunked" :print-key="printKey">
+        <StartPanel v-else-if="body === 'start'" :touch="touch" :trunked="trunked" :print-key="printKey">
           <template v-if="place === 'start'" #keypad>
             <CableKeypad @key="onKeypad" />
           </template>

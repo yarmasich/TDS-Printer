@@ -6,7 +6,7 @@ import { useLatestResource } from '@/composables/latestResource';
 import { labelStock, type StockMaterial } from '@/data/labelStock';
 import { previewAreas } from '@/data/previewGeometry';
 import { parsePanduitSku } from '@/data/panduit';
-const props = defineProps<{ template: Omit<Template, 'id'>; src: string | null; loading: boolean; error: string | null; errorKind?: 'validation' | 'transport'; compact?: boolean }>();
+const props = defineProps<{ template: Omit<Template, 'id'>; src: string | null; loading: boolean; error: string | null; errorKind?: 'validation' | 'transport' }>();
 const emit = defineEmits<{ retry: [] }>();
 const guides = ref(true);
 const view = ref('labels');
@@ -40,8 +40,8 @@ function clearCaptionY(label: { outline: { y: number; h: number }; printOn: { y:
 }
 </script>
 <template>
-  <section class="print-workspace" :class="{ compact }" aria-label="Label print workspace">
-    <div v-if="!compact" class="workspace-toolbar">
+  <section class="print-workspace" aria-label="Label print workspace">
+    <div class="workspace-toolbar">
       <div class="workspace-title"><strong>{{ template.material_sku || 'Custom material' }}</strong><small>Operator view · 300 dpi design grid</small></div>
       <div class="workspace-tools">
         <select v-if="stock" name="preview_mode" v-model="view" aria-label="Preview mode"><option value="labels">Labels</option><option value="raster">Carrier raster</option></select>
@@ -96,7 +96,7 @@ function clearCaptionY(label: { outline: { y: number; h: number }; printOn: { y:
     <p v-for="warning in stock?.warnings ?? []" :key="warning" class="workspace-error" role="alert">{{ warning }} Apply the full material layout or move the text areas.</p>
     <!-- Reference reading, not a control: folded away so the picture and its
          status stay in view while the settings beside it are edited. -->
-    <details v-if="!compact" class="workspace-about">
+    <details class="workspace-about">
       <summary>About this preview</summary>
       <p v-if="showLabels" class="workspace-note">Label outlines and white print-on areas come from the Panduit EasyMark catalog; the checkerboard is clear film. Ink is drawn where it will print, so text outside the white area shows on the film. Each label's top is drawn at the top of its row.</p>
       <p v-else class="workspace-note">Dashed guides mark the configured text areas, not the label cut lines. Guides are not printed. Screen size is not physical size.</p>
@@ -146,7 +146,6 @@ function clearCaptionY(label: { outline: { y: number; h: number }; printOn: { y:
 .reference-heading { font-size:13.5px; color:var(--tds-ink); } .reference-heading a { color:var(--tds-accent-ink); text-decoration:underline; text-underline-offset:3px; font-size:13px; }
 .manufacturer-reference dl { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:10px 0; }
 .manufacturer-reference dt,.manufacturer-reference p { margin:0; font-size:12.5px; color:var(--tds-ink-3); } .manufacturer-reference dd { font-size:14px; margin:2px 0 0; color:var(--tds-ink); font-variant-numeric:tabular-nums; }
-.compact .workspace-stage { padding:10px; }
 @media(max-width:600px) { .workspace-stage { padding:10px; } .manufacturer-reference dl { grid-template-columns:1fr; } }
 @media (pointer:coarse), (max-width:1100px) { .workspace-tools button, .workspace-tools select, .workspace-error button { min-height:44px; } .workspace-about summary { min-height:44px; } .reference-heading a { display:inline-flex; align-items:center; min-height:44px; } }
 </style>

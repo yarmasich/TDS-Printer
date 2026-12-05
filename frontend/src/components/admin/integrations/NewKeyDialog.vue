@@ -27,7 +27,6 @@ const emit = defineEmits<{
   submit: [form: { name: string; scopes: IntegrationScope[] }];
   /** The form changed: the error about the old values no longer applies. */
   edit: [];
-  "after-hide": [];
 }>();
 
 const scopeOptions: { value: IntegrationScope; label: string }[] = [
@@ -77,7 +76,6 @@ function submit() {
     :close-on-escape="!busy"
     :style="{ '--admin-dialog-width': '32rem' }"
     @update:visible="emit('update:visible', $event)"
-    @after-hide="emit('after-hide')"
   >
     <form :id="formId" class="key-form" novalidate @submit.prevent="submit">
       <p class="key-form__lead">

@@ -285,16 +285,3 @@ export function unreadableBlock(count: number): OutcomeBlock {
     body: count === 1 ? 'This label may have printed. Check the printer.' : `These ${count} labels may have printed. Check the printer.`,
   };
 }
-
-/** "Last batch 10:42 · 7.1 to 7.12 · Sent 11 to Printer Test 150 · 1 unconfirmed" */
-export function stripLine(outcome: Outcome, at: string): string {
-  const parts = [`Last batch ${at}`];
-  const range = rangeText(outcome.submitted);
-  if (range) parts.push(range);
-  const printers = names(outcome.byPrinter.filter(p => p.sent > 0).map(p => p.printer));
-  parts.push(outcome.sent ? `Sent ${outcome.sent}${printers ? ` to ${printers}` : ''}` : 'Nothing sent');
-  if (outcome.uncertain.length) parts.push(`${outcome.uncertain.length} unconfirmed`);
-  const notSent = outcome.notSent.reduce((n, entry) => n + entry.items.length, 0);
-  if (notSent) parts.push(`${notSent} not sent`);
-  return parts.join(' · ');
-}
