@@ -134,6 +134,25 @@ export function otherPrinters<P extends { id: number }>(
   return (allowed ?? []).filter((p) => p.id !== shown);
 }
 
+/**
+ * The station's other printers in the bar: up to BAR_PRINTERS each as a named
+ * pill; more than that become one "N printers" pill with the worst LED, which
+ * opens the printer details (names would crowd out the site and printer chip).
+ */
+export const BAR_PRINTERS = 2;
+
+export function barPrinters<P>(others: readonly P[], limit: number = BAR_PRINTERS): { shown: P[]; more: P[] } {
+  return others.length <= limit ? { shown: [...others], more: [] } : { shown: [], more: [...others] };
+}
+
+const LED_RANK: Record<LedTone, number> = { ok: 0, idle: 1, warn: 2, bad: 3 };
+
+/** The LED that speaks for several printers: the worst of theirs; idle when there are none. */
+export function worstLed(tones: readonly LedTone[]): LedTone {
+  if (!tones.length) return "idle";
+  return tones.reduce((worst, tone) => (LED_RANK[tone] > LED_RANK[worst] ? tone : worst), "ok" as LedTone);
+}
+
 export interface DestinationChipView {
   led: LedTone;
   /** A slow ring while the printer is being checked. */
@@ -148,7 +167,17 @@ export interface DestinationChipView {
 }
 
 /** A pill's tone as an LED (StatusLed `tone`), with the ring while checking. */
-export function ledFor(pill: Pick<Pill, "tone">): { tone: LedTone; pulse: boolean } {
+/**
+ * The LED of a pill. Printing, and busy with this server's own job, are the
+ * printer doing its work: green, as in the admin (data/printerStatus.ts), and
+ * the LED blinks while it prints (StatusLed `pulse` on a lit LED); only low
+ * supplies turn it amber ("Printing · ribbon low" blinks amber). The pill
+ * keeps its own tone for the words.
+ */
+export function ledFor(pill: Pick<Pill, "tone"> & { label?: string }): { tone: LedTone; pulse: boolean } {
+  const label = (pill.label ?? "").toLowerCase();
+  if (label === "busy" || label === "printing") return { tone: "ok", pulse: true };
+  if (label.startsWith("printing")) return { tone: pill.tone === "danger" ? "bad" : "warn", pulse: true };
   switch (pill.tone) {
     case "ok": return { tone: "ok", pulse: false };
     case "warn": return { tone: "warn", pulse: false };

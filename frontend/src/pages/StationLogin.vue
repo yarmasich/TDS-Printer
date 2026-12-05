@@ -17,8 +17,8 @@ import { deviceStorage } from "@/api/client";
 import { useAuth } from "@/stores/auth";
 import { useStationAuth } from "@/stores/stationAuth";
 import {
-  destination as leadsTo, loginStep, modeOf, readLastMode, readLastUser, readReturn, readWhy, reasonText,
-  signInError, targetLine, waitText, whyFor, writeLastUser, type SignInErrorView,
+  destination as leadsTo, loginStep, readLastMode, readLastUser, readWhy, reasonText,
+  signInError, waitText, whyFor, writeLastUser, type SignInErrorView,
 } from "@/data/signIn";
 
 const auth = useStationAuth();
@@ -54,17 +54,6 @@ const step = computed(() =>
 /** Why the page opened: the address, else a 401 the check just met. */
 const why = computed(() => readWhy(route.query.why) ?? (auth.error ? whyFor(auth.error) : null));
 const reason = computed(() => reasonText(why.value));
-const target = computed(() => {
-  const to = destination();
-  let back = null;
-  try {
-    back = readReturn(sessionStorage);
-  } catch {
-    back = null;
-  }
-  const same = back && back.mode === modeOf(to);
-  return targetLine(to, same ? back!.site : "", same ? back!.batch : 0);
-});
 const errorText = computed(() => (failure.value?.kind === "wait" ? waitText(waitLeft.value) : failure.value?.text ?? ""));
 
 // PrimeVue InputText wraps a native <input>; reach through `$el` to focus it.
@@ -166,10 +155,7 @@ async function submit() {
     <template v-if="reason && step === 'form'" #notice>
       <p class="ls-note" role="status" data-signin="reason">
         <i class="pi pi-info-circle" aria-hidden="true" />
-        <span>
-          <b>{{ reason }}</b>
-          <span class="ls-note__more">{{ target }}</span>
-        </span>
+        <b>{{ reason }}</b>
       </p>
     </template>
 

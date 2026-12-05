@@ -636,15 +636,3 @@ export function readbackHint({
   return hasText && stale ? 'Find to search' : '';
 }
 
-// ── where Print was, for the sign-in page ───────────────────────────────
-
-/**
- * The site as the sign-in page's line names it ("After sign-in: Print ·
- * Nscale · 16K-EW-LS."), saved in `tds-op-return`: project and discipline,
- * "All of Nscale" for a whole project, nothing when no site is set.
- */
-export function returnSite(check: { state: string; projectName: string; disciplineName: string }): string {
-  if (check.state === "chosen") return [check.projectName, check.disciplineName].filter(Boolean).join(" · ");
-  if (check.state === "wide") return check.projectName ? `All of ${check.projectName}` : "Everything this station can see";
-  return "";
-}

@@ -66,13 +66,6 @@ export function barSiteFor(saved: KioskSaved | null, ...lists: Lists): BarSite |
   return result.state === "chosen" ? barSite(result) : { state: "gone" };
 }
 
-/** The site as the sign-in page's line reads it ("Nscale · 16K-EW-LS"); '' when there is none. */
-export function siteLine(saved: KioskSaved | null, ...lists: Lists): string {
-  const result = check(saved, lists);
-  if (!result || result.state !== "chosen") return "";
-  return [result.projectName, result.disciplineName].filter(Boolean).join(" · ");
-}
-
 // ── the setup lists ─────────────────────────────────────────────────────
 
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;

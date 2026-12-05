@@ -42,7 +42,7 @@ import { useOperatorLayout } from "@/composables/useOperatorLayout";
 import { useWakeLock } from "@/composables/useWakeLock";
 import { hideBatch } from "@/data/batchPane";
 import {
-  barSiteFor, canStart, changeSiteQuestion, checkSite, kioskView, setupDisciplines, siteLine, type KioskSaved,
+  barSiteFor, canStart, changeSiteQuestion, checkSite, kioskView, setupDisciplines, type KioskSaved,
 } from "@/data/kioskSite";
 import { signOutQuestion, signOutTarget } from "@/data/operatorShell";
 import { readReturn, saveReturn } from "@/data/signIn";
@@ -258,16 +258,15 @@ useIdleReset({
 });
 useWakeLock();
 
-// ── where the operator was, for the sign-in page and after it ────────────
+// ── the typed query, back after sign-in ─────────────────────────────────
 
-const siteText = computed(() => siteLine(saved.value, projects.value, disciplines.value, halls.value));
 watch(
-  () => [session.value?.query.value ?? "", siteText.value, cart.items.length] as const,
-  ([query, site, batch]) => {
-    // Signing out empties the local batch first: what the sign-in page says is what was there before.
+  () => session.value?.query.value ?? "",
+  (query) => {
+    // Only the query: the sign-in page names no project or site.
     if (!running.value || !stationAuth.station) return;
     try {
-      saveReturn(sessionStorage, { mode: "kiosk", query, site, batch, stationId });
+      saveReturn(sessionStorage, { mode: "kiosk", query, stationId });
     } catch {
       /* storage refused: the sign-in page just says "Kiosk" */
     }

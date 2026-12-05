@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import {
   routeClasses, pathClasses, MEDIA, barShown, siteChip, destinationChip, destinationFor, ledFor,
-  noticeFor, signOutQuestion, LEAVE_KIOSK_QUESTION, signOutTarget, checkedLabel, sheetPlacement, otherPrinters,
+  noticeFor, signOutQuestion, LEAVE_KIOSK_QUESTION, signOutTarget, checkedLabel, sheetPlacement, otherPrinters, barPrinters, worstLed,
 } from '../src/data/operatorShell.ts';
 import { pillFor } from '../src/data/printerPill.ts';
 import { resolveDark } from '../src/stores/theme.ts';
@@ -202,7 +202,14 @@ test('without a printer the chip says why, in the tone of the problem', () => {
 
 test('every pill tone maps to an LED, and an LED is never the only signal', () => {
   assert.deepEqual(ledFor(pillFor(reachable('ready'))), { tone: 'ok', pulse: false });
-  assert.deepEqual(ledFor(pillFor(reachable('busy'))), { tone: 'warn', pulse: false });
+  // Printing (or busy with this server's job) is the printer doing its work: green,
+  // as in the admin (owner, 2026-12-05: "yellow in two places, green in the middle"),
+  // and it blinks while it prints (owner: "когда печатает, чтобы он моргал").
+  assert.deepEqual(ledFor(pillFor(reachable('busy'))), { tone: 'ok', pulse: true });
+  assert.deepEqual(ledFor(pillFor({ printer_id: 1, ok: false, ms: null, error: 'Printer is busy' })), { tone: 'ok', pulse: true });
+  // Only low supplies turn it amber, printing or not; printing still blinks.
+  assert.deepEqual(ledFor(pillFor(reachable('busy', ['ribbon_low']))), { tone: 'warn', pulse: true });
+  assert.deepEqual(ledFor(pillFor(reachable('ready', ['media_low']))), { tone: 'warn', pulse: false });
   assert.deepEqual(ledFor(pillFor(reachable('error'))), { tone: 'bad', pulse: false });
   assert.deepEqual(ledFor(pillFor(undefined)), { tone: 'idle', pulse: false });
   assert.deepEqual(ledFor(pillFor(null)), { tone: 'idle', pulse: true });
@@ -324,4 +331,17 @@ test('the bar lists the station printers the destination chip does not already s
   assert.deepEqual(otherPrinters(allowed, { kind: 'choose' }).map(p => p.id), [7, 2, 1], 'a destination that is not one printer');
   assert.deepEqual(otherPrinters([], dest), []);
   assert.deepEqual(otherPrinters(undefined, dest), [], 'signed-out or no station');
+});
+
+test('the bar names up to two other printers; more become one "N printers" pill with the worst LED', () => {
+  // Owner, 2026-12-05: an LED without a name in the middle of the bar said nothing,
+  // and five named pills crowd out the site and the printer chip.
+  const p = (id) => ({ id, name: `P${id}` });
+  assert.deepEqual(barPrinters([p(1), p(2)]), { shown: [p(1), p(2)], more: [] });
+  assert.deepEqual(barPrinters([p(1), p(2), p(3)]), { shown: [], more: [p(1), p(2), p(3)] });
+  assert.deepEqual(barPrinters([]), { shown: [], more: [] });
+  assert.equal(worstLed(['ok', 'warn', 'ok']), 'warn');
+  assert.equal(worstLed(['ok', 'idle', 'bad', 'warn']), 'bad');
+  assert.equal(worstLed(['ok', 'idle']), 'idle');
+  assert.equal(worstLed([]), 'idle');
 });

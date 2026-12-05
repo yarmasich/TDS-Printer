@@ -51,10 +51,12 @@ test('the header counts labels and what is to check, or says empty', () => {
 
 // ── groups ──────────────────────────────────────────────────────────────
 
-test('a group head names the printer, its state in words, its count; a fault brings the remedy and Check again', () => {
+test('a group head names the printer and its count; the state in words only when it holds the print (the bar says the rest)', () => {
+  // Owner, 2026-12-05: the printer's state was said in three places. The bar's
+  // chip says it; a group adds its word only when that printer blocks Print.
   const [ok] = view([item(1), item(2)]).groups;
   assert.deepEqual(groupHead(ok), {
-    title: 'Printer Test 150', word: 'Ready', led: 'ok', pulse: false, count: 2, remedy: '', checkable: false, printerId: 1,
+    title: 'Printer Test 150', word: '', led: 'ok', pulse: false, count: 2, remedy: '', checkable: false, printerId: 1,
   });
   const [held] = view([item(1)], { 1: cover(1) }).groups;
   const head = groupHead(held);
@@ -63,7 +65,7 @@ test('a group head names the printer, its state in words, its count; a fault bri
   assert.equal(head.remedy, 'Close the printhead, then check again.');
   assert.equal(head.checkable, true);
   const [unknown] = view([item(1)], {}).groups;
-  assert.deepEqual([groupHead(unknown).word, groupHead(unknown).led, groupHead(unknown).checkable], ['Not checked', 'idle', false]);
+  assert.deepEqual([groupHead(unknown).word, groupHead(unknown).led, groupHead(unknown).checkable], ['', 'idle', false]);
 });
 
 test('a group without a printer says why: choose, no template, not allowed here', () => {
@@ -481,19 +483,12 @@ test('while the badge step is open the footer and the bar say so instead of offe
   assert.deepEqual(barButton(f, v), { title: 'Scan badge', sub: 'to print 3', disabled: false, action: 'open' });
 });
 
-test('an empty batch shows where labels will come out, or nothing when the site has no printer', () => {
-  const dest = { kind: 'printer', printerId: 7, name: 'Printer Test 150', ping: ready(7) };
-  const empty = emptyView(dest);
-  assert.deepEqual(groupHead(empty.group), { title: 'Printer Test 150', word: 'Ready', led: 'ok', pulse: false, count: 0, remedy: '', checkable: false, printerId: 7 });
-  assert.deepEqual([empty.group.rows, empty.group.needsChoice, empty.group.problem], [[], null, null]);
-  assert.equal(empty.title, 'Nothing to print yet');
-  assert.equal(empty.body, 'Labels you add appear here, under the printer they will come out of.');
-  // A faulted site printer still shows its remedy and Check again while the batch is empty.
-  const held = groupHead(emptyView({ kind: 'printer', printerId: 7, name: 'Printer Test 150', ping: cover(7) }).group);
-  assert.deepEqual([held.word, held.remedy, held.checkable], ['Cover open', 'Close the printhead, then check again.', true]);
-  assert.equal(emptyView({ kind: 'choose' }).group, null);
-  assert.equal(emptyView(undefined).group, null);
-  assert.equal(emptyView(undefined).title, 'Nothing to print yet');
+test('an empty batch is one sentence: no printer group (the bar already names the site printer and its state)', () => {
+  const empty = emptyView();
+  assert.deepEqual(empty, {
+    title: 'Nothing to print yet',
+    body: 'Labels you add appear here, under the printer they will come out of.',
+  });
 });
 
 test('Remove on a row with copies takes the newest copy first, then the rest', () => {

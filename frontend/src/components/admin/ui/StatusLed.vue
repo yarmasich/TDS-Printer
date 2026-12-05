@@ -72,11 +72,33 @@ defineProps<{
     transform: scale(1.9);
   }
 }
+/* A lit LED that pulses is a printer at work: the light itself blinks, as the
+   one on the printer does. The ring is kept for an unlit LED (checking). */
+.status-led--pulse:not([data-tone="idle"]) {
+  animation: status-led-blink 1.1s ease-in-out infinite;
+}
+.status-led--pulse:not([data-tone="idle"])::after {
+  display: none;
+}
+@keyframes status-led-blink {
+  0%, 45% {
+    opacity: 1;
+  }
+  55%, 100% {
+    opacity: 0.25;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   /* A still ring says "busy" without moving. */
   .status-led--pulse::after {
     opacity: 0.55;
     animation: none;
+  }
+  .status-led--pulse:not([data-tone="idle"]) {
+    animation: none;
+  }
+  .status-led--pulse:not([data-tone="idle"])::after {
+    display: block;
   }
 }
 </style>

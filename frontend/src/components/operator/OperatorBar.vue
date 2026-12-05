@@ -31,7 +31,7 @@ import StationMenu from "@/components/operator/StationMenu.vue";
 import { useOperatorBar } from "@/composables/useOperatorBar";
 import { useOperatorLayout } from "@/composables/useOperatorLayout";
 import { usePrinterWatch } from "@/composables/usePrinterWatch";
-import { destinationChip, ledFor, otherPrinters, siteChip } from "@/data/operatorShell";
+import { barPrinters, destinationChip, ledFor, otherPrinters, siteChip, worstLed } from "@/data/operatorShell";
 import { pillFor, stateWord } from "@/data/printerPill";
 import { useStationAuth } from "@/stores/stationAuth";
 
@@ -51,6 +51,10 @@ const attention = computed(() => bar.value.recent?.attention ?? 0);
 const inline = computed(() => !props.kiosk && layout.desk);
 const others = computed(() => (inline.value ? otherPrinters(stationAuth.station?.allowed_printers, bar.value.destination) : []));
 const othersWatch = usePrinterWatch({ ids: () => others.value.map((p) => p.id) });
+/** Up to two named pills; more become one "N printers" pill with the worst LED. */
+const pills = computed(() => barPrinters(others.value));
+const moreTitle = computed(() => pills.value.more.map((p) => `${p.name}: ${otherState(p.id).word}`).join("\n"));
+const moreLed = computed(() => worstLed(pills.value.more.map((p) => otherState(p.id).tone)));
 function otherState(id: number) {
   const pill = pillFor(othersWatch.pings.value[id]);
   return { ...ledFor(pill), word: stateWord(pill) };
@@ -123,7 +127,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
 
       <component
         :is="bar.openPrinter ? 'button' : 'span'"
-        v-for="p in others"
+        v-for="p in pills.shown"
         :key="p.id"
         :type="bar.openPrinter ? 'button' : undefined"
         class="op-mini"
@@ -134,6 +138,19 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown));
       >
         <StatusLed :tone="otherState(p.id).tone" :label="otherState(p.id).word" :pulse="otherState(p.id).pulse" />
         <span class="op-mini__name" aria-hidden="true">{{ p.name }}</span>
+      </component>
+      <component
+        :is="bar.openPrinter ? 'button' : 'span'"
+        v-if="pills.more.length"
+        :type="bar.openPrinter ? 'button' : undefined"
+        class="op-mini op-mini--more"
+        :data-led="moreLed"
+        :title="moreTitle"
+        :aria-label="`${pills.more.length} other printers: ${moreTitle.replace(/\n/g, ', ')}${bar.openPrinter ? '. Printer details' : ''}`"
+        @click="bar.openPrinter?.()"
+      >
+        <StatusLed :tone="moreLed" :label="moreLed === 'ok' ? 'All ready' : 'One needs a look'" />
+        <span class="op-mini__name" aria-hidden="true">{{ pills.more.length }} printers</span>
       </component>
 
       <span class="op-bar__spacer" />
@@ -300,9 +317,6 @@ button.op-tape:focus-visible {
 .op-bar--inline .op-tape--site {
   min-width: 11rem;
 }
-.op-mini {
-  flex: none;
-}
 .op-tape--dest[data-led="ok"] { --edge: var(--tds-led-ok); }
 .op-tape--dest[data-led="warn"] { --edge: var(--tds-led-warn); }
 .op-tape--dest[data-led="bad"] { --edge: var(--tds-led-bad); }
@@ -377,15 +391,16 @@ button.op-tape:focus-visible {
   width: 40px;
   height: 40px;
 }
-/* The station's other printers: an LED and the name, the state in the tooltip
-   (and in words for a screen reader). Under 1920px the LED alone: the site
-   and the printer chip come first. */
+/* The station's other printers: an LED and the name (an LED alone said
+   nothing, owner 2026-12-05), the state in the tooltip and in words for a
+   screen reader; at most three, the rest are "+N". The name gives way first
+   when the bar is short of room. */
 .op-mini {
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto;
   align-items: center;
   gap: 7px;
-  min-width: 0;
+  min-width: 46px;
   height: 32px;
   padding: 0 11px 0 9px;
   border: 1px solid var(--tds-glass-edge);
@@ -409,18 +424,16 @@ button.op-mini:focus-visible {
 }
 .op-mini__name {
   min-width: 0;
-  max-width: 9rem;
+  max-width: 8rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-@media (max-width: 1919.98px) {
-  .op-mini {
-    justify-content: center;
-    width: 32px;
-    padding: 0;
-  }
+.op-mini--more {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1439.98px) {
   .op-mini__name {
-    display: none;
+    max-width: 5.5rem;
   }
 }
 .op-flag {
