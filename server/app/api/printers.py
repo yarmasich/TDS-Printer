@@ -15,7 +15,8 @@ from sqlmodel import Session, select
 from ..auth_admin import require_admin
 from ..auth_station import require_reader
 from ..db import get_session
-from ..models import PrintLog, Printer, Template, StationPrinter, ProjectPrinterAssignment
+from ..models import (DataHall, Discipline, Integration, PrintLog, Printer, Project, ProjectPrinterAssignment,
+                      ProjectPrintPolicy, Station, StationPrinter, Template)
 from ..printer import PING_BUSY, PrintError, ping_printer, render_and_send
 from ..schemas import MaterialCalibration, PrinterInput, PrinterPatch
 
@@ -99,6 +100,90 @@ def ping_all(session: Session = Depends(get_session)) -> List[PingResult]:
     for p in session.exec(select(Printer)).all():
         ok, ms, err = ping_printer(p.ip, p.port)
         out.append(PingResult(printer_id=p.id, ok=ok, ms=ms, error=err))
+    return out
+
+
+class UsageTemplate(BaseModel):
+    id: int
+    name: str
+    main: bool  # the template's default printer, not just an allowed one
+
+
+class UsageDiscipline(BaseModel):
+    id: int
+    name: str
+    hall: str
+    project: str
+    template: str
+
+
+class UsageStation(BaseModel):
+    id: int
+    name: str
+    default: bool
+    enabled: bool
+
+
+class UsageIntegration(BaseModel):
+    integration: str
+    project: str
+    purpose: Literal['cable_labels', 'qr_labels']
+    default: bool
+
+
+class PrinterUsage(BaseModel):
+    printer_id: int
+    printer_name: str
+    templates: List[UsageTemplate]
+    disciplines: List[UsageDiscipline]
+    stations: List[UsageStation]
+    integrations: List[UsageIntegration]
+
+
+@router.get("/usage", response_model=List[PrinterUsage], dependencies=[Depends(require_admin)])
+def printer_usage(session: Session = Depends(get_session)) -> List[PrinterUsage]:
+    """What each printer is tied to, for the admin list. A template reaches the
+    printers in ``printer_ids`` (or its ``printer_id`` alone), as printing does."""
+    templates = session.exec(select(Template).order_by(Template.name)).all()
+    rows = session.exec(
+        select(Discipline, DataHall, Project)
+        .join(DataHall, DataHall.id == Discipline.data_hall_id)
+        .join(Project, Project.id == DataHall.project_id)
+        .where(Discipline.template_id.is_not(None))
+        .order_by(Project.name, DataHall.name, Discipline.name)
+    ).all()
+    stations = session.exec(select(Station).order_by(Station.display_name)).all()
+    allowed = {(sp.station_id, sp.printer_id) for sp in session.exec(select(StationPrinter)).all()}
+    integrations = {i.id: i.name for i in session.exec(select(Integration)).all()}
+    projects = {p.id: p.name for p in session.exec(select(Project)).all()}
+    policies = {p.id: p for p in session.exec(select(ProjectPrintPolicy)).all()}
+    assignments = session.exec(select(ProjectPrinterAssignment).order_by(ProjectPrinterAssignment.id)).all()
+
+    out: List[PrinterUsage] = []
+    for printer in session.exec(select(Printer).order_by(Printer.name)).all():
+        own = [t for t in templates if printer.id in (t.printer_ids or [t.printer_id])]
+        names = {t.id: t.name for t in own}
+        usage_integrations = []
+        for a in assignments:
+            policy = policies.get(a.policy_id)
+            if a.printer_id != printer.id or policy is None:
+                continue
+            default = (policy.cable_default_printer_id if a.purpose == 'cable_labels'
+                       else policy.qr_default_printer_id) == printer.id
+            usage_integrations.append(UsageIntegration(
+                integration=integrations.get(policy.integration_id, '?'),
+                project=policy.external_project_name or projects.get(policy.tds_project_id) or policy.external_project_id,
+                purpose=a.purpose, default=default))
+        out.append(PrinterUsage(
+            printer_id=printer.id, printer_name=printer.name,
+            templates=[UsageTemplate(id=t.id, name=t.name, main=t.printer_id == printer.id) for t in own],
+            disciplines=[UsageDiscipline(id=d.id, name=d.name, hall=h.name, project=p.name, template=names[d.template_id])
+                         for d, h, p in rows if d.template_id in names],
+            stations=[UsageStation(id=s.id, name=s.display_name, default=s.default_printer_id == printer.id,
+                                   enabled=s.enabled)
+                      for s in stations if (s.id, printer.id) in allowed],
+            integrations=usage_integrations,
+        ))
     return out
 
 
