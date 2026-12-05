@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import { api } from "@/api/client";
+import type { Project } from "@/api/types";
 import type { Station } from "@/stores/stationAuth";
 import { usePrinters } from "@/stores/printers";
 import Button from "primevue/button";
@@ -8,6 +9,7 @@ import InputText from "primevue/inputtext";
 import MultiSelect from "primevue/multiselect";
 const printers = usePrinters();
 const stations = ref<Station[]>([]);
+const projects = ref<Project[]>([]);
 const cablePrinters = computed(() => printers.printers.filter(printer => printer.protocol !== "brother_ql"));
 const editing = ref<number | null>(null);
 const busy = ref(false);
@@ -17,16 +19,16 @@ const loadError = ref("");
 const formHeading = ref<HTMLElement | null>(null);
 let editTrigger: HTMLElement | null = null;
 const saved = ref("");
-const form = reactive({ username: "", display_name: "", password: "", printer_ids: [] as number[], default_printer_id: null as number | null, enabled: true });
+const form = reactive({ username: "", display_name: "", password: "", printer_ids: [] as number[], project_ids: [] as number[], default_printer_id: null as number | null, enabled: true });
 const localPrinters = computed(() => cablePrinters.value.filter(printer => form.printer_ids.includes(printer.id)));
 function reset() {
   editing.value = null;
-  Object.assign(form, { username: "", display_name: "", password: "", printer_ids: [], default_printer_id: null, enabled: true });
+  Object.assign(form, { username: "", display_name: "", password: "", printer_ids: [], project_ids: [], default_printer_id: null, enabled: true });
 }
 async function edit(station: Station, event: Event) {
   editTrigger = event.currentTarget as HTMLElement;
   editing.value = station.id;
-  Object.assign(form, { username: station.username, display_name: station.display_name, password: "", printer_ids: station.allowed_printers.map(printer => printer.id), default_printer_id: station.default_printer_id, enabled: station.enabled });
+  Object.assign(form, { username: station.username, display_name: station.display_name, password: "", printer_ids: station.allowed_printers.map(printer => printer.id), project_ids: (station.projects ?? []).map(project => project.id), default_printer_id: station.default_printer_id, enabled: station.enabled });
   saved.value = "";
   await nextTick();
   formHeading.value?.focus({ preventScroll: true });
@@ -43,8 +45,10 @@ async function load() {
   loading.value = true;
   loadError.value = "";
   try {
-    const [, stationRows] = await Promise.all([printers.loadAll(), api.get<Station[]>("/api/stations")]);
+    const [, stationRows, projectRows] = await Promise.all([
+      printers.loadAll(), api.get<Station[]>("/api/stations"), api.get<Project[]>("/api/projects")]);
     stations.value = stationRows;
+    projects.value = projectRows;
   }
   catch (e) { loadError.value = e instanceof Error ? e.message : String(e); }
   finally { loading.value = false; }
@@ -55,6 +59,7 @@ async function save() {
   try {
     const body = {
       username: form.username.trim(), display_name: form.display_name.trim(), printer_ids: form.printer_ids,
+      project_ids: form.project_ids,
       default_printer_id: form.printer_ids.includes(form.default_printer_id ?? 0) ? form.default_printer_id : null,
       enabled: form.enabled, ...(form.password ? { password: form.password } : {}),
     };
@@ -72,7 +77,7 @@ onMounted(load);
   <section class="bg-surface border border-edge rounded-2xl p-5 space-y-5">
     <div>
       <h2 class="text-xl font-bold">Station accounts</h2>
-      <p class="text-ink-2 mt-1">Give each workstation its own login and choose the cable printers it can use. Disciplines and templates are shared; carts stay separate. Employee RFID still identifies who prints.</p>
+      <p class="text-ink-2 mt-1">Give each workstation its own login, the cable printers it can use and, if needed, the projects it may work on. Carts stay separate. Employee RFID still identifies who prints.</p>
       <p class="text-sm text-warn mt-2">Creating the first station requires station sign-in for Print and Kiosk on every workstation.</p>
     </div>
     <p v-if="loading" role="status" class="text-ink-2">Loading stations and printers…</p>
@@ -88,7 +93,8 @@ onMounted(load);
       <article v-for="station in stations" :key="station.id" class="border border-edge rounded-xl p-4">
         <h3 class="font-semibold">{{ station.display_name }}</h3>
         <p class="text-sm text-ink-2">{{ station.username }} · {{ station.enabled ? 'Enabled' : 'Disabled' }}</p>
-        <p class="my-2">Allowed printers: <b>{{ station.allowed_printers.map(printer => printer.name).join(", ") || "None" }}</b></p>
+        <p class="mt-2">Allowed printers: <b>{{ station.allowed_printers.map(printer => printer.name).join(", ") || "None" }}</b></p>
+        <p class="mb-2">Projects: <b>{{ station.projects?.length ? station.projects.map(project => project.name).join(", ") : "All" }}</b></p>
         <Button label="Edit station" icon="pi pi-pencil" severity="secondary" :disabled="busy" @click="edit(station, $event)" />
       </article>
     </div>
@@ -103,6 +109,11 @@ onMounted(load);
           <MultiSelect input-id="station-printer" aria-labelledby="station-printer-label" v-model="form.printer_ids" @update:model-value="ids => { if (!ids.includes(form.default_printer_id)) form.default_printer_id = null; }" :options="cablePrinters" option-label="name" option-value="id" placeholder="Select printers" display="chip" filter :disabled="busy" />
           <p class="text-sm text-ink-2">Print and Kiosk use these printers. The template sets the label size.</p>
         </div>
+        <div class="flex flex-col gap-1">
+          <label id="station-project-label" for="station-projects">Projects</label>
+          <MultiSelect input-id="station-projects" aria-labelledby="station-project-label" v-model="form.project_ids" :options="projects" option-label="name" option-value="id" placeholder="All projects" display="chip" filter :disabled="busy" />
+          <p class="text-sm text-ink-2">Leave empty to allow every project. A station limited to projects does not see the others in Print and Kiosk.</p>
+        </div>
       </div>
       <div class="flex flex-col gap-1">
         <label for="station-default-printer">Default printer</label>
@@ -113,7 +124,7 @@ onMounted(load);
         <p class="text-sm text-ink-2">Used when the template allows multiple printers on this station.</p>
       </div>
       <label class="flex items-center gap-2 min-h-11"><input v-model="form.enabled" type="checkbox" :disabled="busy" /> Enabled</label>
-      <p v-if="editing !== null" class="text-sm text-ink-2">Changing the password or disabling a station signs it out. Changes to allowed printers apply to subsequent print jobs.</p>
+      <p v-if="editing !== null" class="text-sm text-ink-2">Changing the password or disabling a station signs it out. Changes to allowed printers and projects apply to its next request.</p>
       <div class="flex gap-2 flex-wrap">
         <Button type="submit" :label="editing === null ? 'Create station' : 'Save changes'" :loading="busy" :disabled="!form.username.trim() || !form.display_name.trim() || !form.printer_ids.length || (editing === null && !form.password)" />
         <Button v-if="editing !== null" label="Cancel" severity="secondary" :disabled="busy" @click="cancelEdit" />

@@ -7,6 +7,8 @@ export interface Station {
   id: number; username: string; display_name: string; enabled: boolean;
   allowed_printers: { id: number; name: string }[];
   default_printer_id: number | null;
+  /** Projects this station may use; empty means every project. */
+  projects?: { id: number; name: string }[];
 }
 
 export function eligiblePrinters(station: Station, printerIds: number[]) {

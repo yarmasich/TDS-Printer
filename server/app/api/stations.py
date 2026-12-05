@@ -10,7 +10,7 @@ from ..auth_station import (OperatorCredentials, create_station_token, hash_pass
                             verify_password, resolve_operator, stations_required)
 from ..db import get_session
 from ..login_limits import LoginLimiter
-from ..models import Printer, Station, StationPrinter
+from ..models import Printer, Project, Station, StationPrinter, StationProject
 from ..station_routing import allowed_printers
 
 router = APIRouter(prefix='/api/stations', tags=['stations'], dependencies=[Depends(require_admin)])
@@ -23,6 +23,8 @@ class StationCreate(BaseModel):
     display_name: str = Field(min_length=1, max_length=200)
     password: str = Field(min_length=8, max_length=256)
     printer_ids: list[int] = Field(min_length=1)
+    # Empty: every project.
+    project_ids: list[int] = Field(default_factory=list)
     default_printer_id: int | None = None
     enabled: bool = True
 
@@ -32,6 +34,7 @@ class StationPatch(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=200)
     password: str | None = Field(default=None, min_length=8, max_length=256)
     printer_ids: list[int] | None = Field(default=None, min_length=1)
+    project_ids: list[int] | None = None
     default_printer_id: int | None = None
     enabled: bool | None = None
 
@@ -43,17 +46,34 @@ def dto(row, db):
     return dict(id=row.id, username=row.username, display_name=row.display_name, enabled=row.enabled,
                 default_printer_id=row.default_printer_id,
                 allowed_printers=[dict(id=printer.id, name=printer.name)
-                                  for printer in allowed_printers(db, row.id).values()])
+                                  for printer in allowed_printers(db, row.id).values()],
+                projects=[dict(id=project.id, name=project.name) for project in db.exec(
+                    select(Project).join(StationProject).where(StationProject.station_id == row.id)
+                    .order_by(Project.name)).all()])
 
 
-def save(row, db, printer_ids=None, *, default_changed=False):
+def _replace_projects(row, db, project_ids):
+    desired = set(project_ids)
+    with db.no_autoflush:
+        found = set(db.exec(select(Project.id).where(Project.id.in_(desired))).all()) if desired else set()
+    if found != desired:
+        raise HTTPException(422, 'Projects must exist')
+    for link in db.exec(select(StationProject).where(StationProject.station_id == row.id)).all():
+        if link.project_id in desired:
+            desired.remove(link.project_id)
+        else:
+            db.delete(link)
+    db.add_all([StationProject(station_id=row.id, project_id=project_id) for project_id in desired])
+
+
+def save(row, db, printer_ids=None, *, default_changed=False, project_ids=None):
     if not row.username.strip() or not row.display_name.strip():
         raise HTTPException(422, 'Username and station name cannot be blank')
     row.username = row.username.strip()
     row.display_name = row.display_name.strip()
     db.add(row)
     try:
-        if printer_ids is not None or default_changed:
+        if printer_ids is not None or default_changed or project_ids is not None:
             db.flush()
             # Serialize configuration replacements even when station fields are unchanged.
             db.execute(update(Station).where(Station.id == row.id).values(id=Station.id))
@@ -70,6 +90,8 @@ def save(row, db, printer_ids=None, *, default_changed=False):
                 else:
                     db.delete(assignment)
             db.add_all([StationPrinter(station_id=row.id, printer_id=printer_id) for printer_id in desired])
+        if project_ids is not None:
+            _replace_projects(row, db, project_ids)
         if row.default_printer_id is not None and (printer_ids is not None or default_changed):
             db.flush()
             if not db.get(StationPrinter, (row.id, row.default_printer_id)):
@@ -92,8 +114,9 @@ def list_stations(db: Session = Depends(get_session)):
 
 @router.post('')
 def create_station(body: StationCreate, db: Session = Depends(get_session)):
-    values = body.model_dump(exclude={'password', 'printer_ids'})
-    return save(Station(**values, password_hash=hash_password(body.password), session_version=secrets.token_hex(16)), db, body.printer_ids, default_changed=True)
+    values = body.model_dump(exclude={'password', 'printer_ids', 'project_ids'})
+    return save(Station(**values, password_hash=hash_password(body.password), session_version=secrets.token_hex(16)), db,
+                body.printer_ids, default_changed=True, project_ids=body.project_ids)
 
 @router.patch('/{station_id}')
 def update_station(station_id: int, body: StationPatch, db: Session = Depends(get_session)):
@@ -104,6 +127,7 @@ def update_station(station_id: int, body: StationPatch, db: Session = Depends(ge
     if any(value is None for key, value in values.items() if key != "default_printer_id"):
         raise HTTPException(422, 'Station fields cannot be null')
     values.pop('printer_ids', None)
+    values.pop('project_ids', None)
     password = values.pop('password', None)
     if password:
         row.password_hash = hash_password(password)
@@ -113,7 +137,7 @@ def update_station(station_id: int, body: StationPatch, db: Session = Depends(ge
     for key, value in values.items():
         setattr(row, key, value)
     return save(row, db, body.printer_ids,
-                default_changed="default_printer_id" in values)
+                default_changed="default_printer_id" in values, project_ids=body.project_ids)
 
 @auth_router.get('/status')
 def status(db: Session = Depends(get_session)):

@@ -12,7 +12,8 @@ from ..auth_admin import require_admin
 from ..auth_station import require_reader
 from ..db import get_session
 from ..importer import begin_label_mutation, delete_labels
-from ..models import DataHall, Discipline, Import, Label, Printer, Project, Template
+from ..models import DataHall, Discipline, Import, Label, Printer, Project, Station, StationProject, Template
+from ..station_scope import project_scope
 
 router = APIRouter(prefix="/api", tags=["projects"])
 
@@ -40,9 +41,12 @@ class ProjectIn(NamedInput):
     name: str
 
 
-@router.get("/projects", response_model=List[Project], dependencies=[Depends(require_reader)])
-def list_projects(session: Session = Depends(get_session)) -> List[Project]:
-    return session.exec(select(Project).order_by(Project.name)).all()
+@router.get("/projects", response_model=List[Project])
+def list_projects(session: Session = Depends(get_session), station: Optional[Station] = Depends(require_reader)) -> List[Project]:
+    stmt = select(Project).order_by(Project.name)
+    if (scope := project_scope(session, station)) is not None:
+        stmt = stmt.where(Project.id.in_(scope))
+    return session.exec(stmt).all()
 
 
 @router.post("/projects", response_model=Project, dependencies=[Depends(require_admin)])
@@ -77,6 +81,14 @@ def delete_project(project_id: int, session: Session = Depends(get_session)) -> 
         p = session.get(Project, project_id)
         if not p:
             raise HTTPException(404, "Project not found")
+        # Removing the only project of a limited station would silently open
+        # every project to it; the admin changes the station first.
+        limited = session.exec(select(Station.display_name).join(StationProject)
+                               .where(StationProject.project_id == project_id)
+                               .order_by(Station.display_name)).all()
+        if limited:
+            raise HTTPException(409, f"Station {', '.join(limited)} is limited to this project; "
+                                     "change its projects first")
         # cascade by hand: halls → disciplines → labels
         halls = session.exec(select(DataHall).where(DataHall.project_id == project_id)).all()
         for h in halls:
@@ -96,14 +108,17 @@ class HallIn(NamedInput):
     name: str
 
 
-@router.get("/halls", response_model=List[DataHall], dependencies=[Depends(require_reader)])
+@router.get("/halls", response_model=List[DataHall])
 def list_halls(
     project_id: Optional[int] = None,
     session: Session = Depends(get_session),
+    station: Optional[Station] = Depends(require_reader),
 ) -> List[DataHall]:
     stmt = select(DataHall)
     if project_id is not None:
         stmt = stmt.where(DataHall.project_id == project_id)
+    if (scope := project_scope(session, station)) is not None:
+        stmt = stmt.where(DataHall.project_id.in_(scope))
     return session.exec(stmt.order_by(DataHall.name)).all()
 
 
@@ -196,13 +211,17 @@ class DisciplineDTO(BaseModel):
     missing_trunk_count: int = 0
 
 
-@router.get("/disciplines", response_model=List[DisciplineDTO], dependencies=[Depends(require_reader)])
+@router.get("/disciplines", response_model=List[DisciplineDTO])
 def list_disciplines(
     data_hall_id: Optional[int] = None,
     project_id: Optional[int] = None,
     session: Session = Depends(get_session),
+    station: Optional[Station] = Depends(require_reader),
 ) -> List[DisciplineDTO]:
     stmt = select(Discipline)
+    if (scope := project_scope(session, station)) is not None:
+        stmt = stmt.where(Discipline.data_hall_id.in_(
+            select(DataHall.id).where(DataHall.project_id.in_(scope))))
     if data_hall_id is not None:
         stmt = stmt.where(Discipline.data_hall_id == data_hall_id)
     elif project_id is not None:
