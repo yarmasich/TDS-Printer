@@ -279,3 +279,14 @@ export interface ApiKey {
 export interface ApiKeyCreated extends ApiKey {
   key: string;
 }
+
+/** GET /api/printers/usage — what one printer is tied to, for Admin → Printers. */
+export interface PrinterUsage {
+  printer_id: number;
+  printer_name: string;
+  /** `main`: the template's default printer, not only an allowed one. */
+  templates: { id: number; name: string; main: boolean }[];
+  disciplines: { id: number; name: string; hall: string; project: string; template: string }[];
+  stations: { id: number; name: string; default: boolean; enabled: boolean }[];
+  integrations: { integration: string; project: string; purpose: "cable_labels" | "qr_labels"; default: boolean }[];
+}

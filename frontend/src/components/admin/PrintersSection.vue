@@ -4,7 +4,8 @@ const requests = useAdminRequests();
 const requestError = requests.error;
 import { computed, onMounted, reactive, ref } from "vue";
 import { api } from "@/api/client";
-import type { Printer, PrinterProtocol, PrinterStatus, TestPrintResult } from "@/api/types";
+import type { Printer, PrinterProtocol, PrinterStatus, PrinterUsage, TestPrintResult } from "@/api/types";
+import { disciplinePlaces, usageSummary } from "@/data/printerUsage";
 import { brandForModel, modelsForBrand, settingsForModel, isValidPrinterSelection, changePrinterBrand, type PrinterBrand } from "@/data/printerModels";
 import { communityUpdate, printerMediaMismatch, type CommunityMode } from "@/data/printerSettings";
 import { groupPrinters } from "@/data/printerGroups";
@@ -25,14 +26,15 @@ import PingPill from "@/components/PingPill.vue";
 const store = usePrinters();
 const printerGroups = computed(() => groupPrinters(store.printers));
 const printerTableStyle = { width: "100%", tableLayout: "fixed", minWidth: "1200px" } as const;
-// Fixed layout: Notes takes whatever is left, so every other column is sized
-// to its content — a printer's name must fit on one line.
+// Fixed layout: "Used by" takes whatever is left, so every other column is
+// sized to its content — a printer's name must fit on one line.
 const printerColumnStyles = {
-  name: { width: "260px" },
-  address: { width: "200px" },
-  protocol: { width: "180px" },
-  status: { width: "170px" },
-  actions: { width: "180px" },
+  expander: { width: "48px" },
+  name: { width: "240px" },
+  address: { width: "160px" },
+  protocol: { width: "175px" },
+  status: { width: "140px" },
+  actions: { width: "160px" },
 };
 const toast = useToast();
 const confirm = useConfirm();
@@ -128,7 +130,19 @@ function applyModel() {
   if (selectedModel.value) Object.assign(form, settingsForModel(selectedModel.value, form));
 }
 
-async function refresh() { await requests.run("refresh", async () => { await store.loadAll(); await store.pingAll(); }); }
+// What each printer is tied to. A failure leaves the column empty rather than
+// failing the page: the printers themselves still load and print.
+const usage = ref<Record<number, PrinterUsage>>({});
+const expandedRows = ref<Record<number, boolean>>({});
+async function loadUsage() {
+  try {
+    const list = await api.get<PrinterUsage[]>("/api/printers/usage");
+    usage.value = Object.fromEntries(list.map((u) => [u.printer_id, u]));
+  } catch { /* the column stays blank */ }
+}
+const purposeLabel = { cable_labels: "cable labels", qr_labels: "QR labels" } as const;
+
+async function refresh() { await requests.run("refresh", async () => { await Promise.all([store.loadAll(), loadUsage()]); await store.pingAll(); }); }
 onMounted(refresh);
 
 function openCreate() {
@@ -224,7 +238,7 @@ async function saveRequest() {
       await api.post<Printer>("/api/printers", payload);
     }
     dialogOpen.value = false;
-    await store.loadAll();
+    await Promise.all([store.loadAll(), loadUsage()]);
     await store.pingAll();
     toast.add({ severity: "success", summary: "Saved", life: 2000 });
   } catch (e: unknown) {
@@ -297,13 +311,48 @@ async function remove(p: Printer) {
           :table-style="printerTableStyle"
           :table-props="{ 'aria-labelledby': `printers-${group.key}` }"
           data-key="id"
+          v-model:expanded-rows="expandedRows"
           striped-rows
 
           size="small"
         >
           <template #empty>{{ group.emptyMessage }}</template>
+          <template #expansion="{ data }">
+            <template v-for="u in [usage[data.id]]" :key="data.id">
+            <dl v-if="u" class="printer-usage">
+              <dt>Templates</dt>
+              <dd>
+                <template v-if="u.templates.length">
+                  <span v-for="(t, i) in u.templates" :key="t.id">{{ i ? ", " : "" }}{{ t.name }}<span v-if="t.main" class="text-ink-3"> (main)</span></span>
+                </template>
+                <span v-else class="text-ink-3">None</span>
+              </dd>
+              <dt>Disciplines</dt>
+              <dd>
+                <p v-for="g in disciplinePlaces(u)" :key="g.place"><span class="text-ink-3">{{ g.place }} ·</span> {{ g.names.join(", ") }}</p>
+                <span v-if="!u.disciplines.length" class="text-ink-3">None</span>
+              </dd>
+              <dt>Stations</dt>
+              <dd>
+                <span v-for="(s, i) in u.stations" :key="s.id">{{ i ? ", " : "" }}{{ s.name }}<span v-if="s.default || !s.enabled" class="text-ink-3"> ({{ [s.default && "default", !s.enabled && "disabled"].filter(Boolean).join(", ") }})</span></span>
+                <span v-if="!u.stations.length" class="text-ink-3">None</span>
+              </dd>
+              <dt>Integrations</dt>
+              <dd>
+                <p v-for="(a, i) in u.integrations" :key="i">{{ a.integration }} · {{ a.project }} — {{ purposeLabel[a.purpose] }}<span v-if="a.default" class="text-ink-3"> (default)</span></p>
+                <span v-if="!u.integrations.length" class="text-ink-3">None</span>
+              </dd>
+            </dl>
+            <p v-else class="text-sm text-ink-3">Usage could not be loaded.</p>
+            </template>
+          </template>
+          <Column expander :style="printerColumnStyles.expander" :header-style="printerColumnStyles.expander"
+            :pt="{ rowToggleButton: { 'aria-label': 'Show what uses this printer' } }" />
           <Column field="name" header="Name" :style="printerColumnStyles.name" :header-style="printerColumnStyles.name">
-            <template #body="{ data }"><span class="printer-one-line" :title="data.name">{{ data.name }}</span></template>
+            <template #body="{ data }">
+              <span class="printer-one-line" :title="data.name">{{ data.name }}</span>
+              <span v-if="data.notes" class="printer-one-line text-xs text-ink-3" :title="data.notes">{{ data.notes }}</span>
+            </template>
           </Column>
           <Column header="Address" :style="printerColumnStyles.address" :header-style="printerColumnStyles.address">
             <template #body="{ data }">{{ data.ip }}:{{ data.port }}</template>
@@ -330,8 +379,17 @@ async function remove(p: Printer) {
               </div>
             </template>
           </Column>
-          <Column field="notes" header="Notes">
-            <template #body="{ data }"><span class="printer-one-line text-ink-3" :title="data.notes || undefined">{{ data.notes }}</span></template>
+          <Column header="Used by">
+            <template #body="{ data }">
+              <div class="text-sm leading-snug">
+                <span v-for="line in usageSummary(usage[data.id], data.protocol).lines" :key="line"
+                  class="block text-ink-2 first:text-ink">{{ line }}</span>
+                <span v-if="usageSummary(usage[data.id], data.protocol).warning" class="block text-warn"
+                  title="Print and Kiosk reach a cable printer through a template's printers. Add it to a template in Templates.">
+                  ⚠ {{ usageSummary(usage[data.id], data.protocol).warning }}
+                </span>
+              </div>
+            </template>
           </Column>
           <Column header="Status" :style="printerColumnStyles.status" :header-style="printerColumnStyles.status">
             <template #body="{ data }">
@@ -541,7 +599,11 @@ async function remove(p: Printer) {
   overflow-wrap: anywhere;
   vertical-align: middle;
 }
-/* Names and notes stay on one line; the full text is in the tooltip. */
+/* Names and notes stay on one line; the full text is in the tooltip. Usage lines wrap. */
+.printer-usage { display:grid; grid-template-columns:max-content 1fr; gap:6px 24px; padding:8px 12px 12px 56px; font-size:13px; }
+.printer-usage dt { font-weight:600; color:var(--tds-ink-2); }
+.printer-usage dd { margin:0; color:var(--tds-ink); }
+@media(max-width:560px) { .printer-usage { grid-template-columns:1fr; padding-left:12px; } }
 .printer-one-line { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 
 @media (pointer: coarse) { .admin-touch :deep(.p-button), .admin-touch :deep(.p-select), .admin-touch :deep(.p-inputtext) { min-height:44px; } .admin-touch :deep(.p-button-icon-only) { min-width:44px; } }
