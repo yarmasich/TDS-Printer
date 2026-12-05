@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="TDS Printer">
   <title>TDS Printer</title>
-  <!-- Wrap-around cable label: sky cable crossing a white printed tag.
-       Every feature is >= 1.25px at a 16px render, so the silhouette
-       survives the browser tab. -->
+  <!-- A cable carrying its flag label, which is also the T of TDS. The same
+       drawing as src/components/BrandMark.vue: change both together. Every
+       feature is at least 1.75px at a 16px render, so it survives the tab. -->
   <defs>
-    <linearGradient id="tds-tile" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#0f172a" />
-      <stop offset="1" stop-color="#312e81" />
+    <linearGradient id="tds-tile" x1="6" y1="2" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0ea5e9" />
+      <stop offset="1" stop-color="#4338ca" />
     </linearGradient>
   </defs>
-  <rect width="64" height="64" rx="13" fill="url(#tds-tile)" />
-  <rect y="28" width="64" height="8" fill="#0284c7" />
-  <rect x="16" y="11" width="32" height="42" rx="6" fill="#f8fafc" />
-  <rect x="22" y="17" width="20" height="6" rx="3" fill="#0f172a" />
-  <rect x="22" y="41" width="20" height="6" rx="3" fill="#0f172a" />
+  <rect width="64" height="64" rx="15" fill="url(#tds-tile)" />
+  <rect x="27" y="24" width="10" height="31" rx="5" fill="#ffffff" />
+  <rect x="10" y="12" width="44" height="19" rx="5.5" fill="#ffffff" />
+  <rect x="16" y="18" width="11" height="7" rx="2" fill="#ea580c" />
+  <rect x="31" y="18" width="17" height="7" rx="3.5" fill="#0f172a" />
 </svg>

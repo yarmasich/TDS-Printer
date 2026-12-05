@@ -10,8 +10,18 @@ from ..models import PrintLog
 
 router = APIRouter(prefix='/api/history', tags=['history'])
 
+# The results the admin can filter by, as the summary counts them: an attempt
+# still marked "sending" was interrupted, so its outcome is as unknown as an
+# uncertain one. A denied API request reached no printer and is its own bucket.
+_STATUS_BUCKETS = {
+    'sent': ('ok',),
+    'errors': ('error',),
+    'uncertain': ('uncertain', 'sending'),
+    'denied': ('denied',),
+}
 
-def _filters(since, until, project_id, operator, station_id=None):
+
+def _filters(since, until, project_id, operator, station_id=None, status=None):
     def utc(value):
         if value is None:
             return None
@@ -25,6 +35,12 @@ def _filters(since, until, project_id, operator, station_id=None):
     if project_id is not None: filters.append(PrintLog.project_id == project_id)
     if operator is not None: filters.append(PrintLog.operator == operator)
     if station_id is not None: filters.append(PrintLog.station_id == station_id)
+    if status is not None:
+        statuses = _STATUS_BUCKETS.get(status)
+        if statuses is None:
+            # Refused rather than ignored: an unfiltered answer to a filtered question would mislead.
+            raise HTTPException(400, f"Unknown status filter. Use one of: {', '.join(_STATUS_BUCKETS)}")
+        filters.append(PrintLog.status.in_(statuses))
     return filters
 
 
@@ -35,8 +51,9 @@ def list_history(
     project_id: Optional[int] = None, operator: Optional[str] = None,
     session: Session = Depends(get_session),
     station_id: Optional[int] = None,
+    status: Optional[str] = None,
 ) -> List[PrintLog]:
-    return session.exec(select(PrintLog).where(*_filters(since,until,project_id,operator,station_id))
+    return session.exec(select(PrintLog).where(*_filters(since,until,project_id,operator,station_id,status))
                         .order_by(PrintLog.ts.desc(), PrintLog.id.desc()).limit(limit)).all()
 
 
@@ -46,8 +63,9 @@ def history_summary(
     project_id: Optional[int] = None, operator: Optional[str] = None,
     session: Session = Depends(get_session),
     station_id: Optional[int] = None,
+    status: Optional[str] = None,
 ):
-    filters = _filters(since,until,project_id,operator,station_id)
+    filters = _filters(since,until,project_id,operator,station_id,status)
     # Group in SQL over the whole period, never over the paginated recent list.
     # Stable IDs keep renamed employees together and namesakes separate.
     identity = case((PrintLog.operator_employee_id.is_not(None), PrintLog.operator_employee_id),
@@ -73,3 +91,13 @@ def history_summary(
                               operator_employee_id=latest.operator_employee_id,last_at=last_at,**counts))
     operators.sort(key=lambda row: (-row['sent'], row['operator'], row['operator_source']))
     return dict(totals=totals,operators=operators)
+
+
+# Declared after /summary so the fixed path is matched first.
+@router.get('/{entry_id}', response_model=PrintLog)
+def history_entry(entry_id: int, session: Session = Depends(get_session)) -> PrintLog:
+    """One attempt by the number other screens quote ("History #514")."""
+    entry = session.get(PrintLog, entry_id)
+    if entry is None:
+        raise HTTPException(404, 'No such history entry')
+    return entry

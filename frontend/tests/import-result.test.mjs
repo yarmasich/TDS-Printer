@@ -28,4 +28,7 @@ test('the replace hint counts what will be removed', () => {
   assert.equal(replaceHint([{ rows: 4 }, { rows: 6 }]),
     'Removes 2 earlier imports (10 rows) of this discipline when the new file imports. Print history is kept.');
   assert.match(replaceHint([{ rows: 1 }]), /^Removes 1 earlier import \(1 row\)/);
+  // Grouped like every other count in the form.
+  assert.equal(replaceHint([{ rows: 36864 }]),
+    'Removes 1 earlier import (36,864 rows) of this discipline when the new file imports. Print history is kept.');
 });

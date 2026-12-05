@@ -40,7 +40,8 @@ export function withWarnings(label: string, warnings: readonly string[] | null |
   return label + warningSuffix(warnings);
 }
 
-function warningSentences(warnings: readonly string[] | null | undefined): string {
+/** "Ribbon is running low. Labels are running low." for the warnings the UI knows, else "". */
+export function warningSentences(warnings: readonly string[] | null | undefined): string {
   return knownWarnings(warnings).map((w) => w.sentence).join(" ");
 }
 
@@ -71,4 +72,19 @@ export function pillFor(ping: PingResult | null | undefined): Pill {
     return { label: withWarnings("Ready", warnings), tone: "warn", title: `Printing works. ${notes}` };
   }
   return { label: `online · ${ping.ms} ms`, tone: "ok" };
+}
+
+/**
+ * The pill's state as one word for the operator chips (bar, batch groups):
+ * "online · 4 ms" reads "Ready", "unknown" reads "Not checked", "checking…"
+ * reads "Checking", everything else is the label in sentence case
+ * ("cover open" → "Cover open", "Ready · ribbon low" stays as it is).
+ * Additive: `pillFor` and every pill string are unchanged.
+ */
+export function stateWord(pill: Pick<Pill, "label">): string {
+  const { label } = pill;
+  if (label.startsWith("online")) return "Ready";
+  if (label === "unknown") return "Not checked";
+  if (label === "checking…") return "Checking";
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }

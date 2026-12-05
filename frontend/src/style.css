@@ -54,13 +54,38 @@ body {
    dead CSS raises nothing, anywhere:
 
      for s in p-dialog-mask p-drawer-mask p-confirmdialog \
-              p-dialog-content p-dialog-footer; do
+              p-dialog-content p-dialog-footer p-toast p-toast-message \
+              p-dialog p-dialog-header p-dialog-title p-confirmdialog-message \
+              p-dialog-close-button p-toast-close-button \
+              p-drawer p-drawer-left p-drawer-right p-drawer-header \
+              p-drawer-title p-drawer-content p-drawer-footer \
+              p-button p-button-sm p-button-lg p-button-icon-only \
+              p-inputtext p-inputtext-sm p-inputtext-lg \
+              p-textarea p-textarea-sm p-textarea-lg \
+              p-select p-select-sm p-select-lg p-select-label \
+              p-select-overlay p-select-option \
+              p-multiselect p-multiselect-sm p-multiselect-lg \
+              p-multiselect-label p-multiselect-overlay p-multiselect-option \
+              p-popover p-menu-overlay p-tieredmenu-overlay p-contextmenu \
+              p-datepicker-panel p-autocomplete-overlay p-checkbox-input \
+              p-datatable p-datatable-header-cell p-datatable-tbody \
+              p-datatable-tfoot p-datatable-footer \
+              p-datatable-paginator-bottom p-datatable-row-toggle-button \
+              p-confirmdialog-accept-button; do
        grep -rqF "$s" node_modules/primevue node_modules/@primeuix/styles \
          || echo "STALE: $s"
      done
 
-   Then rebuild and grep `dist/assets/index-*.css` for those class names: a
-   rule that is here but not there has been eaten, and nothing will say so.
+   (The first line of that list is the rules right below; the last line is
+   the operator block at the end of this file; the rest is the
+   admin skin in src/admin.css. The admin skin also re-points `--p-`
+   variables; a renamed variable is just as silent, so after an upgrade open
+   /admin in both themes and look at a dialog, a table and a select.)
+
+   Then rebuild and grep the built CSS for those class names (the entry's
+   `dist/assets/index-*.css` for the rules here, the admin chunk's
+   `dist/assets/Admin-*.css` for src/admin.css): a rule that is in the source
+   but not in the build has been eaten, and nothing will say so.
    (Keep shell globs out of these comments — a star directly before a slash
    closes the comment and the parser silently swallows the next rule. That is
    how this very block ate the mask rule once.)
@@ -83,6 +108,16 @@ body {
 .p-dialog-mask:not(:has(*)),
 .p-drawer-mask:not(:has(*)) {
   pointer-events: none !important;
+}
+
+/* The one <Toast> (App.vue) is a fixed box in its corner even while it holds
+   no message. Empty, it must not catch a tap meant for the page under it
+   (on a kiosk that was a dead strip over the search field). A live message
+   keeps PrimeVue's own pointer events. Fails safe like the mask rule above:
+   without `:has()` the selector matches nothing and the box behaves as
+   stock PrimeVue. */
+.p-toast:not(:has(.p-toast-message)) {
+  pointer-events: none;
 }
 
 /* ConfirmDialog ships no width — `@primeuix/styles/confirmdialog` styles only
@@ -167,7 +202,7 @@ body {
    Raw hex belongs in neither: in a `.vue` file it is invisible to this file and
    silently light-only. The one sanctioned exception is a hex *inside* an SVG
    that draws label stock (`StickerPreview.vue`, `PrintWorkspace.vue`,
-   `LabelShape.vue`, `data/panduit.ts` material colours) — those are physical
+   `data/panduit.ts` material colours) — those are physical
    material colours, not theme choices.
 
    Contrast: every pair these tokens can produce is enumerated and computed in
@@ -219,14 +254,6 @@ body {
   --tds-shadow: rgb(15 23 42 / 0.08);
   --tds-shadow-strong: rgb(15 23 42 / 0.12);
 
-  /* Invariant: the app's dark chrome (header bar, kiosk bar, code block).
-     Already dark in light mode, so it needs no second set of values — and
-     anything placed on it must take its ink from here, not from --tds-ink. */
-  --tds-chrome: #0f172a;
-  --tds-chrome-to: #1e3a5f;
-  --tds-chrome-ink: #ffffff;
-  --tds-chrome-warn: #fecaca;
-
   /* Invariant: the label light table and the saturated selected state. */
   --tds-stage: #edf2f5;
   --tds-stage-sheet: #ffffff;
@@ -244,6 +271,53 @@ body {
   --tds-selected: #ea580c;
   --tds-selected-edge: #c2410c;
   --tds-selected-ink: #ffffff;
+
+  /* Admin glass. New names only: nothing above changes, and nothing outside
+     the admin skin at the end of this file reads these. The surfaces are
+     translucent on purpose, which the contrast test cannot read, so the
+     guarantee for text on glass comes from --tds-glass-solid below. */
+  --tds-admin-bg: #eef2f8;
+  --tds-admin-glow-a: rgb(125 211 252 / 0.55);
+  --tds-admin-glow-b: rgb(165 180 252 / 0.5);
+  --tds-admin-glow-c: rgb(253 186 116 / 0.16);
+  --tds-glass: rgb(255 255 255 / 0.74);
+  --tds-glass-strong: rgb(255 255 255 / 0.86);
+  --tds-glass-sunken: rgb(241 245 249 / 0.7);
+  --tds-glass-edge: rgb(15 23 42 / 0.09);
+  --tds-glass-shine: rgb(255 255 255 / 0.95);
+  --tds-glass-shadow:
+    0 1px 2px rgb(15 23 42 / 0.04), 0 12px 32px -12px rgb(30 41 59 / 0.18);
+
+  /* The glass token flattened over the worst backdrop it can meet, as an
+     opaque hex the contrast test can read. "Worst" for dark text is the
+     darkest backdrop: all three glows at full strength on one spot. They
+     peak in three different corners, so no real pixel gets there and nothing
+     on screen can be worse. Source-over per channel,
+     result = top x alpha + under x (1 - alpha):
+
+       page                           238     242     248
+       + glow-c  253 186 116 at 0.16  240.40  233.04  226.88
+       + glow-b  165 180 252 at 0.50  202.70  206.52  239.44
+       + glow-a  125 211 252 at 0.55  159.96  208.98  246.35
+       + glass   255 255 255 at 0.74  230.29  243.04  252.75
+
+     Rounded down, the unhelpful direction for dark text: e6 f3 fc.
+     tests/theme-contrast.test.mjs redoes this sum from the tokens above and
+     fails if the hex below is not the answer. */
+  --tds-glass-solid: #e6f3fc;
+  /* The one ink that cannot hold 4.5:1 on that composite is the muted one:
+     the existing ink-3 gets 4.21:1 there (it has 4.76 on white and nothing to
+     spare). Inside the admin it is re-pointed to this slightly deeper slate,
+     which gets 5.02:1 on glass and 4.61:1 on a sunken well. Outside the admin
+     ink-3 is untouched. */
+  --tds-glass-ink-3: #586880;
+
+  /* Status LED, the admin's one signature device: a printer's state wherever
+     a printer appears. Saturated on purpose and never used for text. */
+  --tds-led-ok: #10b981;
+  --tds-led-warn: #f59e0b;
+  --tds-led-bad: #ef4444;
+  --tds-led-idle: #94a3b8;
 }
 
 /* Unlayered on purpose, like the `.p-*` rules above: `@theme`'s `:root` lands
@@ -295,6 +369,38 @@ body {
   --tds-shadow-soft: rgb(0 0 0 / 0.35);
   --tds-shadow: rgb(0 0 0 / 0.5);
   --tds-shadow-strong: rgb(0 0 0 / 0.65);
+
+  /* Admin glass, dark values. See the light block for what each one is. */
+  --tds-admin-bg: #060b1a;
+  --tds-admin-glow-a: rgb(14 165 233 / 0.3);
+  --tds-admin-glow-b: rgb(99 102 241 / 0.36);
+  --tds-admin-glow-c: rgb(234 88 12 / 0.1);
+  --tds-glass: rgb(15 23 42 / 0.5);
+  --tds-glass-strong: rgb(15 23 42 / 0.7);
+  --tds-glass-sunken: rgb(2 6 23 / 0.42);
+  --tds-glass-edge: rgb(148 163 184 / 0.2);
+  --tds-glass-shine: rgb(255 255 255 / 0.09);
+  --tds-glass-shadow:
+    0 1px 2px rgb(0 0 0 / 0.3), 0 18px 40px -16px rgb(0 0 0 / 0.65);
+
+  /* Same sum as the light block. Light text fears the lightest backdrop, and
+     here every glow lightens the page, so again all three at once:
+
+       page                           6      11     26
+       + glow-c  234  88  12 at 0.10  28.80  18.70  24.60
+       + glow-b   99 102 241 at 0.36  54.07  48.69  102.50
+       + glow-a   14 165 233 at 0.30  42.05  83.58  141.65
+       + glass    15  23  42 at 0.50  28.53  53.29  91.83
+
+     Rounded up, the unhelpful direction for light text: 1d 36 5c. */
+  --tds-glass-solid: #1d365c;
+  /* Dark ink-3 already holds 4.72:1 on that, so this is the same value. */
+  --tds-glass-ink-3: #94a3b8;
+
+  --tds-led-ok: #34d399;
+  --tds-led-warn: #fbbf24;
+  --tds-led-bad: #f87171;
+  --tds-led-idle: #64748b;
 }
 
 /* `inline` substitutes the value into each utility instead of adding a second
@@ -329,6 +435,12 @@ body {
   --color-badge: var(--tds-badge);
   --color-badge-soft: var(--tds-badge-soft);
   --color-selected: var(--tds-selected);
+  /* Admin glass surfaces. Translucent: use them on the admin backdrop only,
+     and never stack one glass on another for a text surface. */
+  --color-glass: var(--tds-glass);
+  --color-glass-strong: var(--tds-glass-strong);
+  --color-glass-sunken: var(--tds-glass-sunken);
+  --color-glass-edge: var(--tds-glass-edge);
   /* The `--tds-stage-*` family is deliberately NOT exposed as utilities. A
      light table only works if its background and its ink come from the same
      invariant family, and a lone `bg-stage` in a template is how you get a
@@ -341,4 +453,174 @@ body {
 body {
   background-color: var(--tds-sunken);
   color: var(--tds-ink);
+}
+
+/* ===========================================================================
+   Admin design system — the glass skin — lives in src/admin.css, which
+   pages/Admin.vue imports, so Print, Kiosk and the sign-in pages do not
+   download it. Its tokens are in the `:root` and `.tds-dark` blocks above.
+   The one rule kept here is the admin's page colour: App.vue puts
+   `tds-admin` on <html> as soon as a hard load of /admin starts, and this
+   paints the admin's background until the admin chunk (and admin.css) has
+   arrived, instead of a flash of the operator pages' grey.
+   =========================================================================== */
+html.tds-admin body {
+  background-color: var(--tds-admin-bg);
+}
+
+/* ===========================================================================
+   Operator pages: Print, Kiosk and both sign-in pages.
+
+   They wear the admin's skin (src/admin.css, which App.vue imports for every
+   route) at operator sizes. public/boot.js puts `tds-operator` on <html> on
+   /, /kiosk, /login and /admin/login before first paint, and `tds-kiosk` on
+   /kiosk; App.vue keeps both in step on navigation.
+
+   This block sets sizes, the blur and the overlay fill. It never re-points a
+   `--tds-` colour token: tests/theme-contrast.test.mjs reads the token
+   blocks above and could not see a change made here
+   (tests/operator-shell.test.mjs fails if one appears). Every selector starts
+   with `html.tds-admin.tds-operator`, so it outranks the skin by
+   specificity whatever order the two stylesheets arrive in. The media queries
+   are the strings of MEDIA in src/data/operatorShell.ts, which the script
+   reads with matchMedia: change them in both places.
+
+   Read by the operator components as var(--op-...):
+     --op-page-max     the widest the bar and the panes get together; past
+                       it the frame is centred (the backdrop still fills)
+     --op-gutter       around and between the bar and the panes: 16px with
+                       floating chrome, 0 when docked
+     --op-bar-radius   the bar: 16px floating, 0 docked (full-bleed, hairline)
+     --op-pane-radius  the batch pane: 22px floating, 0 docked
+     --op-batch-width  the batch pane: 408px from 1280px wide, 360px below
+     --op-text         body text: 16, kiosk 17
+     --op-ctl          control height: 48, kiosk 56
+     --op-gap          gap between neighbouring targets: 8, kiosk 10
+     --op-row          a list row in a sheet: 48, kiosk 56
+     --op-bar          bar height: 56, 52 on a phone
+     --op-search       search field height: 64, phone 56, kiosk 72
+     --op-search-text  its text: 26, phone 23, kiosk 30
+     --op-id           cable number in a result row: 30, phone 28, kiosk 34
+     --op-label        label text (monospace): 14, phone 13, kiosk 15
+     --op-label-lh     its line height: 20, phone 19, kiosk 22
+     --op-print        Print button in the batch pane: 76, kiosk 84
+     --op-print-bar    Print button in the bottom bar: 64, phone 56
+     --op-key-w        cable keypad key: 84 wide
+     --op-key-h        and 76 tall
+     --op-mono         the face of a label's own lines: system monospace
+   =========================================================================== */
+html.tds-admin.tds-operator {
+  --op-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  --op-page-max: 1840px;
+  --op-gutter: 0px;
+  --op-bar-radius: 0px;
+  --op-pane-radius: 0px;
+  --op-batch-width: 360px;
+  --op-text: 16px;
+  --op-ctl: 48px;
+  --op-gap: 8px;
+  --op-row: 48px;
+  --op-bar: 56px;
+  --op-search: 64px;
+  --op-search-text: 26px;
+  --op-id: 30px;
+  --op-label: 14px;
+  --op-label-lh: 20px;
+  --op-print: 76px;
+  --op-print-bar: 64px;
+  --op-key-w: 84px;
+  --op-key-h: 76px;
+  /* Fields at 16px on every pointer: below that iOS zooms the page on focus. */
+  --admin-control-font-size: 16px;
+  /* A pull past the top must not reload the kiosk. */
+  overscroll-behavior: none;
+}
+html.tds-admin.tds-operator body {
+  font-size: var(--op-text);
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+
+@media (min-width: 1280px) {
+  html.tds-admin.tds-operator {
+    --op-batch-width: 408px;
+  }
+}
+
+/* Floating chrome, the admin shell mirrored: its rail is on the left, the
+   batch is on the right. A kiosk is always docked. */
+@media (min-width: 1200px) and (pointer: fine) {
+  html.tds-admin.tds-operator:not(.tds-kiosk) {
+    --op-gutter: 16px;
+    --op-bar-radius: 16px;
+    --op-pane-radius: 22px;
+  }
+}
+
+/* A finger, or a window under 1100px: no blur (it is what costs on a tablet's
+   GPU), and everything that can sit over the page (dialogs, sheets, select
+   panels, the docked bar) takes the opaque card colour. */
+@media (pointer: coarse), (max-width: 1099.98px) {
+  html.tds-admin.tds-operator {
+    --admin-blur: none;
+    --admin-overlay: var(--tds-surface);
+    --p-toast-blur: 0px;
+  }
+}
+
+@media (max-width: 599.98px) {
+  html.tds-admin.tds-operator {
+    --op-bar: 52px;
+    --op-search: 56px;
+    --op-search-text: 23px;
+    --op-id: 28px;
+    --op-label: 13px;
+    --op-label-lh: 19px;
+    --op-print-bar: 56px;
+  }
+}
+
+/* The kiosk is always touch: its own sizes, docked chrome and no blur. */
+html.tds-admin.tds-operator.tds-kiosk {
+  --op-text: 17px;
+  --op-ctl: 56px;
+  --op-gap: 10px;
+  --op-row: 56px;
+  --op-search: 72px;
+  --op-search-text: 30px;
+  --op-id: 34px;
+  --op-label: 15px;
+  --op-label-lh: 22px;
+  --op-print: 84px;
+  --admin-blur: none;
+  --admin-overlay: var(--tds-surface);
+  --p-toast-blur: 0px;
+}
+
+/* A control that appears under a finger is inert at first: the confirm
+   button of a question ignores the pointer for 600 ms (CONFIRM_INERT_MS in
+   src/data/printPlan.ts). The keyboard starts on the safe button anyway. */
+@keyframes op-inert {
+  from,
+  to {
+    pointer-events: none;
+  }
+}
+html.tds-admin.tds-operator .tds-confirm-dialog .p-confirmdialog-accept-button {
+  animation: op-inert 600ms;
+}
+
+/* Gloves: on the kiosk the shared confirm's buttons (Change site, Leave kiosk,
+   Sign out, Clear) stand at the kiosk's control height, not 42px. */
+html.tds-admin.tds-operator.tds-kiosk .tds-confirm-dialog .p-button {
+  min-height: var(--op-ctl);
+}
+
+/* The kiosk is touch even where a wall panel reports a fine pointer: the
+   bar's targets (site, printer, Recent, the station menu) at a finger's 44px,
+   as they are on a coarse pointer. */
+html.tds-admin.tds-operator.tds-kiosk .op-bar .op-tape,
+html.tds-admin.tds-operator.tds-kiosk .op-bar .op-bar-link,
+html.tds-admin.tds-operator.tds-kiosk .op-bar .op-station {
+  height: 44px;
 }

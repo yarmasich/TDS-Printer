@@ -1,551 +1,617 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
-import { useRouter } from "vue-router";
-import { useConfirm } from "primevue/useconfirm";
-import { useToast } from "primevue/usetoast";
-import { useProjects } from "@/stores/projects";
-import { useKiosk } from "@/stores/kiosk";
-import PrintPanel from "@/pages/PrintPanel.vue";
-import Select from "primevue/select";
-import Button from "primevue/button";
-import PingPill from "@/components/PingPill.vue";
-import { operatorDisciplines } from "@/data/trunks";
-import { PILL_REFRESH_MS } from "@/data/printerPill";
-import { startVisibleInterval } from "@/data/visibleInterval";
+/**
+ * Kiosk (`/kiosk`): the Print page with its site locked, the kiosk's sizes,
+ * and a tablet that looks after itself.
+ *
+ * - The site is this tablet's (`tds-kiosk-context` in stores/kiosk.ts, shape
+ *   unchanged), checked against the catalogue this station sees. A first run
+ *   (no site yet) is the full-screen setup with no bar; with no answer from
+ *   the server it is the connection screen, never the setup with a raw error.
+ * - Whenever a site is saved, `<PrintPanel kiosk class="kiosk-print" />` is
+ *   mounted and stays mounted: changing site opens the setup as a sheet over
+ *   it, so the search, the results and the pickers survive a look at the
+ *   chooser. PrintPanel follows the kiosk store by itself.
+ * - A saved site that is gone covers the Find pane with a notice and
+ *   "Choose site" (the batch stays in view).
+ * - Changing site with labels in the batch asks first. Leaving kiosk mode and
+ *   signing out ask too: those live in the bar's station menu.
+ * - After two minutes without a touch or a key (useIdleReset) the next
+ *   person starts clean: query, results, Operator and Reason are cleared and
+ *   open sheets close; a badge step that waits closes. The batch is never
+ *   printed or cleared: it is flagged as leftover (usePrintSession).
+ * - The screen is kept on while the kiosk is open (useWakeLock).
+ *
+ * One data path: the catalogue (projects, halls, disciplines) is the one
+ * PrintPanel loads (useOperatorCatalogue); PrintPanel owns the one printer
+ * watch. This page puts the site, the lock and "Change site…" into the bar.
+ */
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { RouterLink, useRouter } from "vue-router";
+import BrandMark from "@/components/BrandMark.vue";
 import ThemeToggle from "@/components/ThemeToggle.vue";
-import { needsPrinterChoice, stationPrinter, useStationAuth } from "@/stores/stationAuth";
-import { usePrinters } from "@/stores/printers";
-import type { Discipline, PingResult, Project } from "@/api/types";
+import ConnectionGate from "@/components/operator/ConnectionGate.vue";
+import OpSheet from "@/components/operator/OpSheet.vue";
+import KioskNotice from "@/components/kiosk/KioskNotice.vue";
+import KioskSetup from "@/components/kiosk/KioskSetup.vue";
+import PrintPanel from "@/pages/PrintPanel.vue";
+import { confirmDanger, dismissConfirm } from "@/composables/adminConfirm";
+import { idleStep, useIdleReset } from "@/composables/useIdleReset";
+import { provideOperatorBar } from "@/composables/useOperatorBar";
+import { useOperatorCatalogue } from "@/composables/useOperatorCatalogue";
+import { useOperatorLayout } from "@/composables/useOperatorLayout";
+import { useWakeLock } from "@/composables/useWakeLock";
+import { hideBatch } from "@/data/batchPane";
+import {
+  barSiteFor, canStart, changeSiteQuestion, checkSite, kioskView, setupDisciplines, siteLine, type KioskSaved,
+} from "@/data/kioskSite";
+import { signOutQuestion, signOutTarget } from "@/data/operatorShell";
+import { readReturn, saveReturn } from "@/data/signIn";
+import { useCart } from "@/stores/cart";
+import { useKiosk } from "@/stores/kiosk";
+import { usePrinterPings } from "@/stores/printerPings";
+import { useStationAuth } from "@/stores/stationAuth";
 
 const router = useRouter();
-const confirm = useConfirm();
-const toast = useToast();
-const projects = useProjects();
 const kiosk = useKiosk();
-const printers = usePrinters();
+kiosk.load();
 const stationAuth = useStationAuth();
-const targetPrinter = computed(() => stationPrinter(stationAuth.station, currentDiscipline.value));
-const targetPrinterId = computed(() => targetPrinter.value?.printer_id);
-const targetPrinterName = computed(() => targetPrinter.value?.printer_name);
+const station = computed(() => stationAuth.station);
+const stationId = stationAuth.station?.id ?? null;
+const catalogue = useOperatorCatalogue();
+const printers = usePrinterPings();
+const layout = useOperatorLayout();
+const cart = useCart("kiosk");
 
-const showSetup = ref(true);
-let pingRevision = 0;
-let mounted = true;
-const isMounted = () => mounted;
-const setupError = ref("");
-const setupLoading = ref(false);
-const stopPingPolling = startVisibleInterval(() => void refreshPrinterPing(true), PILL_REFRESH_MS);
-onUnmounted(() => { mounted = false; pingRevision++; stopPingPolling(); });
-/** PrimeVue Select binds full option objects, not raw ids. */
-const setupProject = ref<Project | null>(null);
-const setupDiscipline = ref<Discipline | null>(null);
-// Linked trunk disciplines are reached through their legs (see PrintPanel).
-const disciplineChoices = computed(() => operatorDisciplines(projects.disciplines, setupDiscipline.value?.id));
-const printerPing = ref<PingResult | null | undefined>(undefined);
+const root = useTemplateRef<HTMLElement>("root");
+const panel = useTemplateRef<InstanceType<typeof PrintPanel>>("panel");
+const session = computed(() => panel.value?.session ?? null);
 
-/** Skip discipline reset while restoring saved kiosk context. */
-let hydratingSetup = false;
+// ── the site ────────────────────────────────────────────────────────────
 
-/** Cached row for the locked kiosk discipline (header + ping). */
-const activeDiscipline = ref<Discipline | null>(null);
+const saved = computed<KioskSaved | null>(() =>
+  kiosk.projectId != null && kiosk.disciplineId != null ? { projectId: kiosk.projectId, disciplineId: kiosk.disciplineId } : null,
+);
+/** The lists as the site check reads them: null until they have answered for this station. */
+const projects = computed(() => (catalogue.state.ready ? catalogue.state.projects : null));
+const disciplines = computed(() => (catalogue.state.ready ? catalogue.state.disciplines : null));
+const halls = computed(() => (catalogue.state.ready ? catalogue.state.halls : null));
 
-const currentDiscipline = computed(
-  () =>
-    activeDiscipline.value ??
-    projects.disciplines.find((d) => d.id === kiosk.disciplineId) ??
-    null,
+const siteState = computed(() => checkSite(saved.value, projects.value, disciplines.value, halls.value));
+const view = computed(() => kioskView({ state: siteState.value, error: catalogue.state.ready ? "" : catalogue.state.error }));
+/** PrintPanel is mounted whenever a site is saved, and stays mounted under the setup sheet. */
+const running = computed(() => saved.value !== null);
+const firstRun = computed(() => view.value === "setup" || view.value === "offline");
+const siteName = computed(() =>
+  siteState.value === "ok" ? catalogue.state.disciplines.find((d) => d.id === kiosk.disciplineId)?.name ?? "" : "",
 );
 
-const contextLine = computed(() => {
-  const d = currentDiscipline.value;
-  const proj = projects.projects.find((p) => p.id === kiosk.projectId);
-  if (!d || !proj) return "Tap to choose site";
-  return [proj.name, d.data_hall_name, d.name].filter(Boolean).join(" · ");
-});
+provideOperatorBar(() => ({
+  site: barSiteFor(saved.value, projects.value, disciplines.value, halls.value),
+  siteLocked: true,
+  changeSite: () => void askChangeSite(),
+  // The first-run setup fills the screen; it carries its own way out.
+  hidden: firstRun.value,
+}));
 
-const canStart = computed(
-  () => setupProject.value?.id != null && setupDiscipline.value?.id != null,
-);
+// ── the setup: first run full screen, later a sheet over the running kiosk ──
 
-function pickProject(v: Project | number | null | undefined): Project | null {
-  if (v == null) return null;
-  if (typeof v === "number") {
-    return projects.projects.find((p) => p.id === v) ?? null;
-  }
-  return v;
+const setupOpen = ref(false);
+const draftProject = ref<number | null>(null);
+const draftDiscipline = ref<number | null>(null);
+const pings = computed(() => printers.pingByPrinter);
+const draftGroups = computed(() => setupDisciplines({
+  projectId: draftProject.value, halls: catalogue.state.halls, disciplines: catalogue.state.disciplines,
+  station: station.value, pings: pings.value, current: saved.value,
+}));
+const startable = computed(() => canStart(draftProject.value, draftDiscipline.value, draftGroups.value));
+const setupShown = computed(() => setupOpen.value || view.value === "setup");
+
+/** The setup opens on the site in use, or on the one project there is. */
+function resetDraft() {
+  const only = catalogue.state.projects.length === 1 ? catalogue.state.projects[0]?.id ?? null : null;
+  draftProject.value = saved.value?.projectId ?? only;
+  draftDiscipline.value = saved.value?.disciplineId ?? null;
 }
+watch(() => catalogue.state.ready, (ready) => {
+  if (ready && draftProject.value == null) resetDraft();
+}, { immediate: true });
 
-function pickDiscipline(
-  v: Discipline | number | null | undefined,
-): Discipline | null {
-  if (v == null) return null;
-  if (typeof v === "number") {
-    return projects.disciplines.find((d) => d.id === v) ?? null;
-  }
-  return v;
-}
-
-onMounted(async () => {
-  kiosk.load();
-  setupLoading.value = true;
-  try {
-  await projects.loadProjects();
-  if (!mounted) return;
-  if (kiosk.isReady) {
-    hydratingSetup = true;
-    setupProject.value = pickProject(kiosk.projectId);
-    await projects.loadDisciplinesForProject(kiosk.projectId!, isMounted);
-    if (!mounted) return;
-    setupDiscipline.value = pickDiscipline(kiosk.disciplineId);
-    activeDiscipline.value = setupDiscipline.value;
-    hydratingSetup = false;
-    showSetup.value = false;
-    await refreshPrinterPing();
-  }
-  } catch (error) { setupError.value = String(error); }
-  finally { hydratingSetup = false; setupLoading.value = false; }
-});
-
-watch(setupProject, async (proj, oldProj) => {
-  if (hydratingSetup) return;
-  const id = proj?.id ?? null;
-  const oldId = oldProj?.id ?? null;
-  if (id === oldId) return;
-  setupDiscipline.value = null;
-  setupError.value = "";
-  if (id != null) {
-    try { await projects.loadDisciplinesForProject(id, isMounted); } catch { /* latest failure is rendered from the projects store */ }
-  } else projects.clearDisciplines();
-});
-
-async function resolveActiveDiscipline(): Promise<Discipline | null> {
-  const disciplineId = kiosk.disciplineId;
-  const projectId = kiosk.projectId;
-  if (disciplineId == null || projectId == null) {
-    activeDiscipline.value = null;
-    return null;
-  }
-
-  let d =
-    projects.disciplines.find((x) => x.id === disciplineId) ??
-    (setupDiscipline.value?.id === disciplineId ? setupDiscipline.value : null);
-
-  if (!d) {
-    await projects.loadDisciplinesForProject(projectId, isMounted);
-    if (!mounted) return null;
-    d = projects.disciplines.find((x) => x.id === disciplineId) ?? null;
-  }
-
-  if (projectId !== kiosk.projectId || disciplineId !== kiosk.disciplineId) return null;
-  activeDiscipline.value = d;
-  return d;
-}
-
-// `quiet` keeps the last state on screen while re-reading, so the periodic
-// refresh does not flash "checking…" on the wall tablet every few seconds.
-async function refreshPrinterPing(quiet = false) {
-  const revision = ++pingRevision;
-  if (!mounted || showSetup.value) return;
-
-  let d;
-  try { d = await resolveActiveDiscipline(); } catch (error) { if (revision === pingRevision) setupError.value = String(error); return; }
-  if (revision !== pingRevision) return;
-  const printerId = stationPrinter(stationAuth.station, d)?.printer_id;
-  if (!quiet || !printerId) printerPing.value = undefined;
-  if (!printerId) return;
-
-  try {
-    if (!quiet) printerPing.value = null;
-    const result = await printers.pingOne(printerId);
-    if (revision === pingRevision) printerPing.value = result;
-  } catch {
-    if (revision !== pingRevision) return;
-    printerPing.value = {
-      printer_id: printerId,
-      ok: false,
-      ms: null,
-      error: "check failed",
-    };
-  }
-}
-
+// One reading of each printer the setup lists, so its rows say "Ready" or "Cover open".
 watch(
-  () => [kiosk.disciplineId, kiosk.projectId, stationAuth.station] as const,
-  () => {
-    void refreshPrinterPing();
+  () => (setupShown.value ? [...new Set(draftGroups.value.flatMap((g) => g.rows.map((r) => r.printer?.id ?? null)))] : []),
+  (ids) => {
+    for (const id of ids) if (id != null && printers.pingByPrinter[id] === undefined) void printers.pingOne(id, { quiet: true }).catch(() => undefined);
   },
 );
 
-watch(showSetup, (setup) => {
-  pingRevision++;
-  printerPing.value = undefined;
-  if (!setup) void refreshPrinterPing();
-});
+function openSetup() {
+  resetDraft();
+  void catalogue.load();
+  setupOpen.value = true;
+}
 
-async function startKiosk() {
-  if (setupLoading.value) return;
-  const projectId = setupProject.value?.id;
-  const disciplineId = setupDiscipline.value?.id;
-  if (projectId == null || disciplineId == null) {
-    toast.add({
-      severity: "warn",
-      summary: "Choose project and discipline",
-      life: 3000,
-    });
+function start() {
+  if (!startable.value) return;
+  try {
+    kiosk.save(draftProject.value!, draftDiscipline.value!);
+  } catch {
+    /* storage refused: the store holds the site for this visit, PrintPanel follows it */
+  }
+  setupOpen.value = false;
+}
+
+/** The sheet has closed: the field takes the focus (the button that closed it is on its way out). */
+function afterSetup() {
+  focusWhenClear();
+}
+
+/** "Change site…" (the bar's menu, the notice): labels in the batch are answered for first. */
+let asking = false;
+async function askChangeSite() {
+  if (asking) return;
+  asking = true;
+  try {
+    const current = session.value;
+    const question = changeSiteQuestion(cart.items.length, siteName.value);
+    if (question && current) {
+      // One question, asked by the print session's guarded clear (never while sending): "Labels are
+      // waiting", or guard 9's own sentence when a label may have printed. A leftover flag goes with
+      // the labels it was about.
+      const cleared = current.leftover.value ? await current.clearLeftover(question) : await current.print.clearBatch(question);
+      if (!cleared) return;
+    }
+    openSetup();
+  } finally {
+    asking = false;
+  }
+}
+
+// ── a saved site that is gone: a notice over the Find pane ──────────────
+
+const noticeBox = ref<{ left: number; top: number; width: number; height: number } | null>(null);
+let observer: ResizeObserver | null = null;
+let covered: HTMLElement | null = null;
+
+const findPane = () => root.value?.querySelector<HTMLElement>(".print-panel .find") ?? null;
+function uncover() {
+  covered?.removeAttribute("inert");
+  covered = null;
+}
+/** The notice takes the Find pane's box; what it covers cannot be reached by keys or taps. */
+function measure() {
+  const box = root.value;
+  const find = findPane();
+  if (!box || !find) {
+    noticeBox.value = null;
     return;
   }
+  const a = box.getBoundingClientRect();
+  const b = find.getBoundingClientRect();
+  noticeBox.value = { left: b.left - a.left, top: b.top - a.top, width: b.width, height: b.height };
+  if (covered !== find) uncover();
+  find.setAttribute("inert", "");
+  covered = find;
+}
+const gone = computed(() => running.value && view.value === "gone");
+watch(gone, async (on) => {
+  observer?.disconnect();
+  observer = null;
+  if (!on) {
+    uncover();
+    noticeBox.value = null;
+    return;
+  }
+  await nextTick();
+  measure();
+  if (typeof ResizeObserver === "undefined") return;
+  observer = new ResizeObserver(() => measure());
+  if (root.value) observer.observe(root.value);
+  const find = findPane();
+  if (find) observer.observe(find);
+}, { immediate: true, flush: "post" });
+// The badge step dims the Find pane through the same attribute and lifts it when it closes.
+watch(() => session.value?.print.rfid.open.value, () => {
+  if (gone.value) void nextTick(measure);
+}, { flush: "post" });
 
-  setupLoading.value = true;
-  try {
-    kiosk.save(projectId, disciplineId);
-    hydratingSetup = true;
-    await projects.loadDisciplinesForProject(projectId, isMounted);
-    if (!mounted) return;
-    setupDiscipline.value =
-      projects.disciplines.find((d) => d.id === disciplineId) ??
-      setupDiscipline.value;
-    activeDiscipline.value = setupDiscipline.value;
-    hydratingSetup = false;
-    showSetup.value = false;
-    await refreshPrinterPing();
-  } catch (e: unknown) {
-    hydratingSetup = false;
-    toast.add({
-      severity: "error",
-      summary: "Could not start kiosk",
-      detail: e instanceof Error ? e.message : String(e),
-      life: 5000,
+// ── idle reset, wake lock ───────────────────────────────────────────────
+
+function resetForNextPerson() {
+  const current = session.value;
+  if (!current) return;
+  dismissConfirm();
+  setupOpen.value = false;
+  current.idleReset();
+  hideBatch();
+  // What drops from the bar (station menu, printer details) and the pickers' lists close on Escape;
+  // a sheet the page has made unclosable (a busy step) ignores it. Script-made, so it is not activity.
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+  focusWhenClear();
+}
+
+/**
+ * The field takes the focus once what was open has gone: a sheet that is
+ * leaving still holds the focus (and its mask) for its closing animation.
+ */
+function focusWhenClear(tries = 20) {
+  const leaving = document.querySelector(".p-drawer-mask, .p-dialog-mask");
+  if (leaving && tries > 0) {
+    setTimeout(() => focusWhenClear(tries - 1), 50);
+    return;
+  }
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.closest(".op-sheet, [role='dialog'], [role='alertdialog']")) active.blur();
+  panel.value?.focusSearch();
+}
+
+useIdleReset({
+  onIdle: resetForNextPerson,
+  step: () => {
+    const current = session.value;
+    return idleStep({
+      running: !!current,
+      phase: current?.print.phase.value,
+      busy: current?.print.rfid.busy.value,
+      printing: cart.hasPrinting,
     });
-  } finally { setupLoading.value = false; }
-}
+  },
+});
+useWakeLock();
 
-async function openSetup() {
-  showSetup.value = true;
-  hydratingSetup = true;
-  setupLoading.value = true;
-  try {
-  if (kiosk.projectId != null) {
-    await projects.loadDisciplinesForProject(kiosk.projectId, isMounted);
-    if (!mounted) return;
-  }
-  setupProject.value = pickProject(kiosk.projectId);
-  setupDiscipline.value = pickDiscipline(kiosk.disciplineId);
-  } catch (error) { setupError.value = String(error); }
-  finally { hydratingSetup = false; setupLoading.value = false; }
-}
+// ── where the operator was, for the sign-in page and after it ────────────
 
-function exitKiosk() {
-  confirm.require({
-    header: "Exit kiosk?",
-    message: "Return to the full app. The tablet will keep this site selected.",
-    icon: "pi pi-sign-out",
-    acceptLabel: "Exit",
-    rejectLabel: "Stay",
-    accept: () => router.push("/"),
-  });
-}
-
-async function tryFullscreen() {
-  try {
-    if (!document.fullscreenElement) {
-      await document.documentElement.requestFullscreen();
+const siteText = computed(() => siteLine(saved.value, projects.value, disciplines.value, halls.value));
+watch(
+  () => [session.value?.query.value ?? "", siteText.value, cart.items.length] as const,
+  ([query, site, batch]) => {
+    // Signing out empties the local batch first: what the sign-in page says is what was there before.
+    if (!running.value || !stationAuth.station) return;
+    try {
+      saveReturn(sessionStorage, { mode: "kiosk", query, site, batch, stationId });
+    } catch {
+      /* storage refused: the sign-in page just says "Kiosk" */
     }
+  },
+);
+let restored = false;
+/** After sign-in the typed query comes back (not searched); the batch is on the server. */
+function restoreQuery() {
+  const current = session.value;
+  if (restored || !current) return;
+  restored = true;
+  let back = null;
+  try {
+    back = readReturn(sessionStorage);
   } catch {
-    /* Safari / locked-down browsers may block this */
+    back = null;
   }
+  if (back?.mode === "kiosk" && back.stationId === stationId && back.query && !current.query.value) current.setQuery(back.query);
 }
+watch(session, restoreQuery);
+
+// ── first run ───────────────────────────────────────────────────────────
+
+/**
+ * The connection screen says when the server answers again; the lists are
+ * then read again. Still no answer: a fresh screen, which keeps trying.
+ */
+const gateRound = ref(0);
+async function reloadAfterGate() {
+  await catalogue.load({ force: true });
+  if (view.value === "offline") gateRound.value++;
+}
+
+async function signOut() {
+  if (!(await confirmDanger(signOutQuestion(cart.items.length)))) return;
+  const target = signOutTarget("/kiosk");
+  stationAuth.logout();
+  await router.replace(target);
+}
+
+onMounted(() => {
+  // PrintPanel loads it too when it is mounted; one load serves both.
+  void catalogue.load();
+  restoreQuery();
+});
+onBeforeUnmount(() => {
+  observer?.disconnect();
+  uncover();
+});
 </script>
 
 <template>
-  <div class="kiosk-root">
-    <header v-if="!showSetup" class="kiosk-bar">
-      <div class="kiosk-bar-main">
-        <span class="kiosk-brand">TDS Print</span>
-        <button type="button" class="kiosk-site" @click="openSetup">
-          {{ contextLine }}
-          <i class="pi pi-chevron-down kiosk-site-caret" aria-hidden="true"></i>
-        </button>
-        <template v-if="targetPrinterId">
-          <span class="kiosk-printer">{{ targetPrinterName }}</span>
-          <PingPill :ping="printerPing" />
-        </template>
-        <span v-else-if="currentDiscipline" class="kiosk-warn">
-          {{ needsPrinterChoice(stationAuth.station, currentDiscipline) ? "Choose a printer when printing the cart" : currentDiscipline.printer_id ? "No template printer is allowed on this station" : "No template printer" }}
-        </span>
-        <span
-          v-if="currentDiscipline && !currentDiscipline.template_id"
-          class="kiosk-warn"
-        >
-          No template
-        </span>
-      </div>
-      <div class="kiosk-bar-actions">
-        <span v-if="stationAuth.station" class="text-sm">{{ stationAuth.station.display_name }}</span>
-        <ThemeToggle />
-        <Button v-if="stationAuth.station" label="Sign out" icon="pi pi-sign-out" severity="secondary" @click="stationAuth.logout(); router.replace('/login')" />
-        <Button
-          icon="pi pi-expand"
-          severity="secondary"
-          text
-          rounded
-          aria-label="Fullscreen"
-          @click="tryFullscreen"
-        />
-        <Button
-          icon="pi pi-sign-out"
-          severity="secondary"
-          text
-          rounded
-          aria-label="Exit kiosk"
-          @click="exitKiosk"
-        />
-      </div>
-    </header>
+  <div ref="root" class="kiosk" :class="{ 'kiosk--first': firstRun }">
+    <PrintPanel v-if="running" ref="panel" kiosk class="kiosk-print" />
+    <KioskNotice
+      v-if="gone && noticeBox"
+      class="kiosk__notice"
+      :style="{ left: `${noticeBox.left}px`, top: `${noticeBox.top}px`, width: `${noticeBox.width}px`, height: `${noticeBox.height}px` }"
+      title="This kiosk's site is no longer available"
+      text="The discipline was removed, or this station no longer has its project."
+      action-label="Choose site"
+      @action="askChangeSite"
+    />
 
-    <section v-if="showSetup" class="kiosk-setup">
-      <div class="kiosk-setup-card">
-        <h1 class="kiosk-setup-title">Kiosk setup</h1>
-        <div v-if="stationAuth.station" class="flex items-center gap-2 flex-wrap mb-3">
-          <span class="text-sm">{{ stationAuth.station.display_name }}</span>
-          <Button label="Sign out" severity="secondary" text @click="stationAuth.logout(); router.replace('/login')" />
+    <ConnectionGate v-if="view === 'offline'" :key="gateRound" @recovered="reloadAfterGate" />
+    <section v-else-if="view === 'setup'" class="kiosk-first" aria-labelledby="kiosk-first-title">
+      <div class="kiosk-first__card">
+        <header class="kiosk-first__head">
+          <BrandMark :size="40" />
+          <span class="kiosk-first__brand"><b>TDS Printer</b><span>Kiosk</span></span>
+          <ThemeToggle variant="glass" class="kiosk-first__theme" />
+        </header>
+        <div class="kiosk-first__intro">
+          <h1 id="kiosk-first-title" class="kiosk-first__title">Set up this kiosk</h1>
+          <p class="kiosk-first__lead">Choose the site once for this tablet. After that, operators only search and print.</p>
         </div>
-        <p class="kiosk-setup-lead">
-          Choose the site once for this tablet. Operators only search and print
-          after that.
-        </p>
-
-        <p v-if="setupError || projects.disciplineError" role="alert" class="text-danger">{{ setupError || projects.disciplineError }}. Choose the project again or reload to retry.</p>
-        <label for="kiosk-project" class="kiosk-label">Project</label>
-        <Select
-          input-id="kiosk-project"
-          v-model="setupProject"
-          :options="projects.projects"
-          option-label="name"
-          placeholder="Select project"
-          :disabled="setupLoading"
-          append-to="body"
-          fluid
-          class="kiosk-select"
-        />
-
-        <label for="kiosk-discipline" class="kiosk-label">Discipline</label>
-        <Select
-          input-id="kiosk-discipline"
-          v-model="setupDiscipline"
-          :options="disciplineChoices"
-          filter
-          :filter-fields="['name', 'data_hall_name']"
-          filter-placeholder="Find discipline"
-          reset-filter-on-hide
-          option-label="name"
-          :disabled="!setupProject || projects.loadingDisciplines || setupLoading"
-          :loading="projects.loadingDisciplines"
-          placeholder="Select discipline"
-          append-to="body"
-          fluid
-          class="kiosk-select"
-        >
-          <template #option="{ option }">
-            <span
-              v-if="option.data_hall_name"
-              class="text-ink-4"
-            >{{ option.data_hall_name }} / </span>{{ option.name }}
-          </template>
-          <template #value="{ value, placeholder }">
-            <template v-if="value">
-              <span
-                v-if="value.data_hall_name"
-                class="text-ink-4"
-              >{{ value.data_hall_name }} / </span>{{ value.name }}
-            </template>
-            <span v-else>{{ placeholder }}</span>
-          </template>
-        </Select>
-
-        <Button
-          type="button"
-          label="Start kiosk"
-          icon="pi pi-play"
-          size="large"
-          fluid
-          class="kiosk-start-btn"
-          :disabled="!canStart || projects.loadingDisciplines || setupLoading"
-          :loading="setupLoading"
-          @click="startKiosk"
-        />
-
-        <Button
-          type="button"
-          label="Back to full app"
-          severity="secondary"
-          text
-          fluid
-          class="mt-2"
-          @click="router.push('/')"
-        />
+        <div class="kiosk-first__body">
+          <KioskSetup
+            v-model:project="draftProject"
+            v-model:discipline="draftDiscipline"
+            :projects="catalogue.state.projects"
+            :halls="catalogue.state.halls"
+            :disciplines="catalogue.state.disciplines"
+            :station="station"
+            :pings="pings"
+            :loading="catalogue.state.loading"
+            :error="catalogue.state.error"
+            :layout="layout.twoPanes ? 'columns' : 'stack'"
+            @retry="catalogue.load({ force: true })"
+          />
+        </div>
+        <footer class="kiosk-first__foot">
+          <div class="kiosk-first__ways">
+            <p v-if="station" class="kiosk-first__who">
+              <span>Signed in as <b>{{ station.display_name }}</b></span>
+              <button type="button" class="kiosk-link" @click="signOut">Sign out…</button>
+            </p>
+            <RouterLink to="/" class="kiosk-link">Open Print instead</RouterLink>
+          </div>
+          <button type="button" class="kiosk-start" :disabled="!startable" @click="start">
+            <i class="pi pi-play" aria-hidden="true" />Start kiosk
+          </button>
+        </footer>
       </div>
     </section>
 
-    <PrintPanel v-else kiosk class="kiosk-print" />
+    <OpSheet
+      v-model:visible="setupOpen"
+      title="Change site"
+      description="This tablet searches and prints in the site chosen here."
+      width="34rem"
+      :return-focus="false"
+      @hide="afterSetup"
+    >
+      <KioskSetup
+        v-model:project="draftProject"
+        v-model:discipline="draftDiscipline"
+        :projects="catalogue.state.projects"
+        :halls="catalogue.state.halls"
+        :disciplines="catalogue.state.disciplines"
+        :station="station"
+        :pings="pings"
+        :current="saved"
+        :loading="catalogue.state.loading"
+        :error="catalogue.state.error"
+        layout="stack"
+        @retry="catalogue.load({ force: true })"
+      />
+      <template #footer>
+        <button type="button" class="kiosk-cancel" @click="setupOpen = false">Cancel</button>
+        <button type="button" class="kiosk-start kiosk-start--sheet" :disabled="!startable" @click="start">
+          <i class="pi pi-play" aria-hidden="true" />Start kiosk
+        </button>
+      </template>
+    </OpSheet>
   </div>
 </template>
 
 <style scoped>
-.kiosk-root {
-  min-height: 100dvh;
+/* The page root fills the operator frame (App.vue: .op-page) and never
+   scrolls. No background: the admin's backdrop shows through. */
+.kiosk {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.kiosk-print {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.kiosk__notice {
+  position: absolute;
+  z-index: 3;
+}
+
+/* ── first run: the setup fills the screen ─────────────────────────── */
+/* As tall as its content and top-aligned (never stretched down a tall
+   screen); past the window's height its lists scroll inside the card. */
+.kiosk-first {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  justify-content: center;
+  min-height: 0;
+  padding:
+    max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+.kiosk-first__card {
+  display: flex;
+  flex: 0 1 1120px;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-height: 100%;
+  min-height: 0;
+  padding: 20px 24px;
+  border: 1px solid var(--tds-glass-edge);
+  border-radius: var(--admin-radius-rail, 22px);
+  background: var(--tds-glass-strong);
+  box-shadow: inset 0 1px 0 var(--tds-glass-shine), var(--tds-glass-shadow);
+}
+.kiosk-first__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+}
+.kiosk-first__brand {
   display: flex;
   flex-direction: column;
-  background: var(--tds-sunken);
-  padding-top: env(safe-area-inset-top);
+  line-height: 1.15;
 }
-
-.kiosk-bar {
+.kiosk-first__brand b {
+  font: 600 19px/1.15 var(--admin-font-display);
+  letter-spacing: 0.01em;
+}
+.kiosk-first__brand span {
+  color: var(--tds-ink-2);
+  font-size: 13.5px;
+}
+.kiosk-first__theme {
+  margin-left: auto;
+}
+.kiosk-first__intro {
+  flex: none;
+}
+.kiosk-first__title {
+  margin: 0;
+  font: 600 30px/1.15 var(--admin-font-display);
+  letter-spacing: 0.005em;
+}
+.kiosk-first__lead {
+  margin: 6px 0 0;
+  color: var(--tds-ink-2);
+  line-height: 1.45;
+}
+.kiosk-first__body {
   display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.kiosk-first__foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  padding-left: max(14px, env(safe-area-inset-left));
-  padding-right: max(14px, env(safe-area-inset-right));
-  background: linear-gradient(90deg, var(--tds-chrome), var(--tds-chrome-to));
-  color: var(--tds-chrome-ink);
-  flex-shrink: 0;
+  gap: 12px 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--tds-glass-edge);
 }
-
-.kiosk-bar-main {
+.kiosk-first__ways {
   display: flex;
-  align-items: center;
-  gap: 12px;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
   min-width: 0;
 }
-
-.kiosk-brand {
-  font-size: 18px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+.kiosk-first__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  color: var(--tds-ink-2);
+}
+.kiosk-first__who b {
+  color: var(--tds-ink);
+  font-weight: 600;
 }
 
-.kiosk-site {
+.kiosk-link {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--tds-chrome-ink) 25%, transparent);
-  background: color-mix(in srgb, var(--tds-chrome-ink) 10%, transparent);
-  color: var(--tds-chrome-ink);
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-  max-width: min(420px, 55vw);
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
   min-height: 48px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--tds-accent-ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.kiosk-link:hover {
+  background: var(--admin-accent-tint);
 }
 
-.kiosk-site-caret {
-  font-size: 11px;
-  opacity: 0.8;
-}
-
-.kiosk-printer {
-  font-size: 13px;
-  opacity: 0.85;
-}
-
-.kiosk-warn {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--tds-chrome-warn);
-}
-
-.kiosk-bar-actions {
-  display: flex;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.kiosk-setup {
-  flex: 1;
-  display: flex;
+/* Start kiosk: 72 px, the one filled button on the screen. */
+.kiosk-start {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 24px 20px;
-  overflow: auto;
-  -webkit-overflow-scrolling: touch;
+  gap: 12px;
+  min-width: min(100%, 18rem);
+  min-height: 72px;
+  padding: 0 32px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--p-primary-color);
+  color: var(--p-primary-contrast-color);
+  font: 600 24px/1 var(--admin-font-display);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  touch-action: manipulation;
 }
-
-.kiosk-setup-card {
-  position: relative;
-  z-index: 20;
-  width: 100%;
-  max-width: 480px;
-  background: var(--tds-surface);
-  border-radius: 20px;
-  padding: 28px 24px;
-  box-shadow: 0 12px 40px var(--tds-shadow-strong);
-  isolation: isolate;
+.kiosk-start:hover:not(:disabled) {
+  background: var(--p-primary-hover-color);
 }
-
-.kiosk-setup-title {
-  margin: 0 0 8px;
-  font-size: 28px;
-  font-weight: 800;
-  color: var(--tds-ink);
-}
-
-.kiosk-setup-lead {
-  margin: 0 0 24px;
-  font-size: 15px;
-  line-height: 1.45;
+.kiosk-start:disabled {
+  background: var(--tds-glass-sunken);
   color: var(--tds-ink-3);
+  box-shadow: inset 0 0 0 1px var(--tds-glass-edge);
+  cursor: default;
 }
-
-.kiosk-label {
-  display: block;
-  font-size: 13px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--tds-ink-2);
-  margin-bottom: 8px;
-  margin-top: 16px;
+.kiosk-start--sheet {
+  flex: 1 1 auto;
+  min-width: 0;
 }
-
-.kiosk-label:first-of-type {
-  margin-top: 0;
-}
-
-.kiosk-setup-card :deep(.kiosk-select),
-.kiosk-setup-card :deep(.p-select) {
-  width: 100%;
-}
-
-.kiosk-setup-card :deep(.p-select-label),
-.kiosk-setup-card :deep(.p-select-dropdown) {
-  pointer-events: none;
-}
-
-.kiosk-setup-card :deep(.p-select) {
-  min-height: 52px;
+.kiosk-cancel {
+  flex: none;
+  min-width: 8rem;
+  min-height: 72px;
+  padding: 0 20px;
+  border: 1px solid var(--admin-field-edge);
+  border-radius: 16px;
+  background: var(--tds-glass);
+  color: var(--tds-ink);
+  font: 600 18px/1 var(--admin-font);
+  cursor: pointer;
   touch-action: manipulation;
 }
-
-.kiosk-setup-card :deep(.p-button) {
-  width: 100%;
-  justify-content: center;
-  min-height: 52px;
-  touch-action: manipulation;
+.kiosk-cancel:hover {
+  background: var(--tds-glass-strong);
+}
+.kiosk-start:focus-visible,
+.kiosk-cancel:focus-visible,
+.kiosk-link:focus-visible {
+  outline: 2px solid var(--tds-accent);
+  outline-offset: 2px;
 }
 
-.kiosk-start-btn {
-  margin-top: 28px;
-}
-
-.kiosk-print {
-  flex: 1;
-  min-height: 0;
+@media (max-width: 599.98px) {
+  .kiosk-first {
+    padding: 12px;
+  }
+  .kiosk-first__card {
+    padding: 16px;
+    gap: 12px;
+  }
+  .kiosk-first__title {
+    font-size: 25px;
+  }
+  .kiosk-start {
+    flex: 1 1 100%;
+  }
 }
 </style>

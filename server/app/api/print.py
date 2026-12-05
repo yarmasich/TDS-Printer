@@ -164,6 +164,7 @@ def submit_print(req: PrintRequest, session: Session = Depends(get_session),
     station = resolve_operator(session, credentials)
     template: Template
     project = None
+    label = None
     left = req.left_text
     right = req.right_text
 
@@ -213,6 +214,8 @@ def submit_print(req: PrintRequest, session: Session = Depends(get_session),
         reason=req.reason,
         left_text=left,
         right_text=right,
+        label_id=label.id if label else None,
+        discipline_id=label.discipline_id if label else None,
     )
     try:
         # Refused before sending, so the history records an error, not a print.

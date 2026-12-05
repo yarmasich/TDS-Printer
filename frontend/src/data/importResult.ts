@@ -10,6 +10,8 @@ export interface ImportStats {
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** The count grouped ("36,864 rows"), as everywhere else in the upload form. */
+const grouped = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
 /** Toast text for a finished upload: the counts in the summary, the
  * consequences an admin should act on in the detail. */
@@ -37,5 +39,5 @@ export function importResultToast(stats: ImportStats): { summary: string; detail
 export function replaceHint(imports: { rows: number }[]): string {
   const rows = imports.reduce((sum, imp) => sum + imp.rows, 0);
   return `Removes ${plural(imports.length, "earlier import", "earlier imports")} `
-    + `(${plural(rows, "row", "rows")}) of this discipline when the new file imports. Print history is kept.`;
+    + `(${grouped(rows, "row", "rows")}) of this discipline when the new file imports. Print history is kept.`;
 }

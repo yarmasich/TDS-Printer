@@ -13,6 +13,7 @@ from uuid import uuid4
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 from sqlalchemy import exists, update
 from sqlalchemy.orm import aliased
@@ -54,6 +55,24 @@ class AddRequest(BaseModel):
     # already in this cart is not queued again, so adding all 36 legs of a
     # trunk "with trunk" prints that trunk once.
     trunk: TrunkMode = "none"
+    # True: a queued row of this label already in this cart is returned instead
+    # of queuing a second one, so two taps that race the first answer still
+    # give one label. False keeps a second add as a deliberate second copy.
+    dedupe: bool = False
+
+
+class BatchAddRequest(BaseModel):
+    sid: str
+    label_ids: list[int] = Field(min_length=1, max_length=500)
+    trunk: TrunkMode = "none"
+
+
+class BatchAddResult(BaseModel):
+    # Rows queued by this request (len(items)); targets this cart already
+    # held, so not queued again; and the queued rows, in the cart-row shape.
+    added: int
+    skipped: int
+    items: List[CartItemDTO]
 
 
 class PrintAllRequest(BaseModel):
@@ -92,13 +111,18 @@ def _item_to_dto(item: CartItem, db: Session) -> CartItemDTO:
 def list_cart(sid: str = Query(...), db: Session = Depends(get_session), credentials: OperatorCredentials = None) -> List[CartItemDTO]:
     sid = cart_sid(sid, resolve_operator(db, credentials))
     _expire_claims(db, sid)
+    return _cart_rows(db, CartItem.session_id == sid)
+
+
+def _cart_rows(db: Session, *conditions) -> List[CartItemDTO]:
+    """Cart rows matching ``conditions`` in cart order, in the cart-row shape."""
     rows = db.exec(
         select(CartItem, Label, Discipline, DataHall, Project)
         .outerjoin(Label, CartItem.label_id == Label.id)
         .outerjoin(Discipline, Label.discipline_id == Discipline.id)
         .outerjoin(DataHall, Discipline.data_hall_id == DataHall.id)
         .outerjoin(Project, DataHall.project_id == Project.id)
-        .where(CartItem.session_id == sid)
+        .where(*conditions)
         .order_by(CartItem.added_at, CartItem.id)
     ).all()
 
@@ -134,11 +158,19 @@ def add_to_cart(req: AddRequest, db: Session = Depends(get_session), credentials
         wanted = trunks.labels_for(db, label, req.trunk)
     except trunks.TrunkLookupError as exc:
         raise HTTPException(exc.status, exc.message) from exc  # nothing queued
+    if req.dedupe:
+        # The lookup and the insert are one step: a racing tap waits here.
+        _begin_write(db)
     first = None
     for target in wanted:
         if target.id != label.id:
             queued = db.exec(select(CartItem).where(
                 CartItem.session_id == sid, CartItem.label_id == target.id)).first()
+            if queued is not None:
+                first = first or queued
+                continue
+        elif req.dedupe:
+            queued = _queued_row(db, sid, target.id)
             if queued is not None:
                 first = first or queued
                 continue
@@ -150,6 +182,59 @@ def add_to_cart(req: AddRequest, db: Session = Depends(get_session), credentials
     db.commit()
     db.refresh(first)
     return _item_to_dto(first, db)
+
+
+@router.post("/batch", response_model=BatchAddResult)
+def add_batch(req: BatchAddRequest, db: Session = Depends(get_session), credentials: OperatorCredentials = None) -> BatchAddResult:
+    """Queue up to 500 labels in one transaction: all of them or none.
+
+    Each label is added as POST /api/cart with ``dedupe`` adds it, in request
+    order: the label is skipped when a queued row of it is already in this
+    cart, its trunk ("with" / "only") when any row of that trunk is. A label
+    the single add would refuse (missing, outside the station's projects, a
+    trunk that cannot be resolved) refuses the whole batch with the same
+    status and words, before anything is queued.
+    """
+    station = resolve_operator(db, credentials)
+    sid = cart_sid(req.sid, station)
+    found = {label.id: label for label in db.exec(select(Label).where(Label.id.in_(set(req.label_ids)))).all()}
+    scope = project_scope(db, station)
+    in_scope: dict[int, bool] = {}  # per discipline: the scope rule of require_label
+    planned: list[tuple[Label, bool]] = []  # (target, is the requested label itself)
+    for label_id in req.label_ids:
+        label = found.get(label_id)
+        if label is not None and label.discipline_id not in in_scope:
+            in_scope[label.discipline_id] = label_in_scope(db, scope, label)
+        if label is None or not in_scope[label.discipline_id]:
+            raise HTTPException(404, "Label not found")
+        try:
+            wanted = trunks.labels_for(db, label, req.trunk)
+        except trunks.TrunkLookupError as exc:
+            raise HTTPException(exc.status, exc.message) from exc  # nothing queued
+        planned.extend((target, target.id == label.id) for target in wanted)
+
+    _begin_write(db)  # the cart read below and the inserts are one step
+    queued = set(db.exec(select(CartItem.label_id).where(
+        CartItem.session_id == sid, CartItem.status == "queued")).all())
+    present = set(db.exec(select(CartItem.label_id).where(CartItem.session_id == sid)).all())
+    seen: set[int] = set()
+    added: list[CartItem] = []
+    skipped = 0
+    for target, itself in planned:
+        if target.id in seen:
+            continue  # named twice in this request, or the trunk of several legs
+        seen.add(target.id)
+        if target.id in (queued if itself else present):
+            skipped += 1
+            continue
+        added.append(CartItem(session_id=sid, label_id=target.id,
+                              left_text=target.left_text, right_text=target.right_text))
+    db.add_all(added)
+    db.flush()
+    new_ids = [item.id for item in added]  # before the commit expires them
+    db.commit()
+    items = _cart_rows(db, CartItem.id.in_(new_ids)) if new_ids else []
+    return BatchAddResult(added=len(added), skipped=skipped, items=items)
 
 
 def _expire_claims(db: Session, sid: str) -> None:
@@ -167,13 +252,26 @@ def _expire_claims(db: Session, sid: str) -> None:
     db.commit()
 
 
-def _lock_cart(db: Session, sid: str) -> None:
-    # Serialize a check+mutation against the atomic claim UPDATE. SQLite's
-    # deferred read transaction otherwise allows a worker to claim after check.
+def _begin_write(db: Session) -> None:
+    """Take SQLite's write lock now, so a check and the write it decides are
+    not interleaved with another request's (that one waits, busy_timeout)."""
     if db.get_bind().dialect.name == "sqlite":
         connection = db.connection()
         if not connection.connection.driver_connection.in_transaction:
             connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+
+def _queued_row(db: Session, sid: str, label_id: int) -> Optional[CartItem]:
+    """The oldest queued row of this label in this cart, if any."""
+    return db.exec(select(CartItem).where(
+        CartItem.session_id == sid, CartItem.label_id == label_id, CartItem.status == "queued",
+    ).order_by(CartItem.added_at, CartItem.id)).first()
+
+
+def _lock_cart(db: Session, sid: str) -> None:
+    # Serialize a check+mutation against the atomic claim UPDATE. SQLite's
+    # deferred read transaction otherwise allows a worker to claim after check.
+    _begin_write(db)
     if db.exec(select(CartItem.id).where(
         CartItem.session_id == sid, CartItem.status == "printing"
     ).limit(1)).first() is not None:
@@ -218,6 +316,72 @@ class PrintAllResult(BaseModel):
     errors: List[dict]
     log_ids: List[int]
     printers: list[PrinterResult] = Field(default_factory=list)
+
+
+class RecentPrintDTO(BaseModel):
+    id: int  # the history row, as the admin's History numbers it
+    ts: str  # UTC, ISO 8601 with its offset
+    status: str  # ok (sent) | error (not sent) | uncertain (may have printed)
+    # Null when the row predates these columns, or when that label no longer
+    # reads as printed (deleted, re-imported with other text, id reused).
+    label_id: Optional[int] = None
+    discipline_id: Optional[int] = None
+    discipline_name: Optional[str] = None
+    trunk_no: Optional[str] = None  # the label's Trunk# / Leg # columns, with label_id
+    leg_no: Optional[str] = None
+    left_text: str
+    right_text: str
+    template_name: str
+    printer_name: str
+    project_name: str
+    operator: str
+    reason: str
+    error: str
+
+
+def _utc_iso(ts: datetime) -> str:
+    ts = ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
+    return ts.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
+@router.get("/recent", response_model=List[RecentPrintDTO])
+def recent_prints(
+    limit: int = Query(30, ge=1, le=200), db: Session = Depends(get_session), credentials: OperatorCredentials = None,
+) -> List[RecentPrintDTO]:
+    """The signed-in station's own label prints, newest first, from every
+    tablet and shift signed in as that station: sent, not sent and uncertain.
+
+    An admin token is refused (an admin is no station; History has it all). An
+    install without stations has no station history and answers []. A limited
+    station sees only rows of the projects it still has.
+    """
+    station = resolve_operator(db, credentials)
+    if station is None:
+        if isinstance(credentials, HTTPAuthorizationCredentials):
+            raise HTTPException(401, "Station login required")
+        return []
+    stmt = (select(PrintLog, Label, Discipline)
+            .outerjoin(Label, PrintLog.label_id == Label.id)
+            .outerjoin(Discipline, PrintLog.discipline_id == Discipline.id)
+            .where(PrintLog.station_id == station.id, PrintLog.label_kind == "cable")
+            .order_by(PrintLog.ts.desc(), PrintLog.id.desc())
+            .limit(limit))
+    if (scope := project_scope(db, station)) is not None:
+        stmt = stmt.where(PrintLog.project_id.in_(scope))
+    out: List[RecentPrintDTO] = []
+    for log, label, disc in db.exec(stmt).all():
+        # An id alone is not proof: it may now name another cable.
+        same = label is not None and (label.left_text, label.right_text) == (log.left_text, log.right_text)
+        out.append(RecentPrintDTO(
+            id=log.id, ts=_utc_iso(log.ts), status=log.status,
+            label_id=label.id if same else None, discipline_id=log.discipline_id,
+            discipline_name=disc.name if disc else None,
+            trunk_no=label.trunk_no if same else None, leg_no=label.leg_no if same else None,
+            left_text=log.left_text, right_text=log.right_text, template_name=log.template_name,
+            printer_name=log.printer_name, project_name=log.project_name,
+            operator=log.operator, reason=log.reason, error=log.error,
+        ))
+    return out
 
 
 @router.get("/print-policy")
@@ -335,6 +499,8 @@ def print_all(req: PrintAllRequest, db: Session = Depends(get_session), credenti
             error, uncertain = None, False
             try:
                 label = db.get(Label, item.label_id) if item.label_id else None
+                if label is not None:
+                    log.label_id, log.discipline_id = label.id, label.discipline_id
                 if item_id in out_of_scope:
                     raise PrintError("This label's project is not available on this station; remove the row from the cart.")
                 if not label or projects[item_id] is None:
