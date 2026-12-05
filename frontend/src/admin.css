@@ -1,0 +1,834 @@
+/* ===========================================================================
+   Admin design system — the glass skin. The admin's, and since the operator
+   redesign the skin of Print, Kiosk and both sign-in pages too.
+
+   WHERE IT LIVES
+   This file is imported by App.vue for every route (pages/Admin.vue imports
+   it as well; Vite keeps one copy), so it ships in the entry stylesheet. The
+   tokens it reads (`--tds-glass*`, `--tds-admin-*`, `--tds-led-*`) stay in
+   the first `:root {` and `.tds-dark {` blocks of src/style.css, where
+   tests/theme-contrast.test.mjs parses them; the cascade layers it adds to
+   (`primevue`) are declared there too, so the order of the layers does not
+   depend on when this file arrives. One rule stays there as well: the page
+   colour under `html.tds-admin`, so a hard load of /admin paints the admin's
+   background before this chunk has loaded.
+
+   SCOPE
+   Every style rule in this file is scoped to `html.tds-admin`. (The
+   `@font-face`, `@property` and `@keyframes` blocks are global by nature and
+   do nothing until a scoped rule names them.)
+   That class is on <html> for every route: written in index.html and kept
+   by public/boot.js. Operator sizes are a second class, `tds-operator`, and
+   their rules live at the end of src/style.css. It has to be <html>, not a wrapper element: PrimeVue
+   resolves its `--p-` variables on the root element, and Dialog, Drawer,
+   Select panels, Toast and ConfirmDialog are teleported to <body>, outside
+   any wrapper. Dark values use the selector `html.tds-dark.tds-admin`, in
+   that order, so the dark token block's own selector text never appears a
+   second time (tests/theme-contrast.test.mjs finds that block by its text).
+
+   WHAT THE SHELL AND THE SECTIONS BUILD ON
+   Classes (all inert without the scope class):
+     .admin-backdrop       On the shell's root element. Paints the page colour
+                           and the three glows on a viewport-fixed layer behind
+                           the element's content. Do not give that element
+                           `transform`, `filter` or `contain`: the layer is
+                           `position: fixed` and would stop being fixed.
+                           `--admin-backdrop-cover: <length>` on it also lays
+                           the backdrop over the top strip of the window, so
+                           content scrolling past a sticky bar does not show
+                           above the bar (the shell sets its gap).
+     .admin-glass          A glass surface: fill, edge, top shine, shadow.
+       .admin-glass--strong   denser fill (rail, top bar)
+       .admin-glass--blur     adds the backdrop blur. Only for chrome that
+                              content scrolls under; a blurred surface inside
+                              another blurred surface renders flat. Prefer
+                              this class to writing `backdrop-filter` in an
+                              SFC: see the fallback note further down.
+     .admin-touch          On a page root or a Dialog/Drawer: controls inside
+                           are at least 44px on coarse pointers.
+     .admin-dialog         On a PrimeVue <Dialog>. Width comes from
+                           `--admin-dialog-width` (default 34rem), e.g.
+                           style="--admin-dialog-width: 48rem".
+     .admin-drawer         On a PrimeVue <Drawer>. `--admin-drawer-width`
+                           (default 30rem).
+     .admin-target-flash   Flashes a row or card that a link pointed at. Use
+                           `flashAdminTarget(el)` from composables/adminTarget,
+                           which adds it, scrolls and removes it again.
+     .admin-field / .admin-label / .admin-hint / .admin-error
+                           One labelled form row inside a dialog.
+   Custom properties on `html.tds-admin` (read them, do not redeclare them):
+     --admin-font, --admin-font-display     Barlow / Barlow Semi Condensed
+     --admin-radius-rail 22px, -bar 16px, -panel 18px, -control 11px
+     --admin-hover, --admin-press           neutral hover and pressed tints
+     --admin-page-muted                     muted text that is NOT on a panel
+                                            (page header, toolbar notes). On a
+                                            panel, tile or dialog use
+                                            `--tds-ink-3` as usual.
+     --admin-field-edge, --admin-field-edge-hover   control borders
+     --admin-accent-tint, --admin-accent-tint-strong, --admin-danger-tint
+     --admin-focus-halo                     box-shadow of a focused field
+     --admin-overlay                        fill of dialogs, drawers, menus
+     --admin-blur                           the backdrop-filter value
+     --admin-control-font-size              15px, 16px on coarse pointers
+
+   UNLAYERED OR LAYERED
+   Same doctrine as the PrimeVue header at the top of this file.
+   Variables first: one unlayered block re-points PrimeVue's own `--p-`
+   variables at the glass tokens, so PrimeVue's layered property rules stay
+   in charge and a Tailwind utility on a component still wins.
+   What a variable cannot express (backdrop-filter, a font size PrimeVue
+   hard-codes, the dialog and drawer looks, the helper classes) is a property
+   rule inside `@layer primevue`: it outranks PrimeVue's rule in the same
+   layer by specificity, and loses to any utility and to any SFC style.
+   Unlayered property rules are kept for the three things a utility must not
+   undo: the page font, the backdrop layer and the target flash.
+   No `!important`, no `z-index` and no `position` on any `.p-` overlay.
+   Every `.p-` class used below is in the stale-selector list at the top of
+   src/style.css.
+   =========================================================================== */
+
+/* Self-hosted (CSP is `font-src 'self'`), fingerprinted by Vite because the
+   URL is relative. Declared globally and named under `html.tds-admin`, which
+   every route wears, so every page (a kiosk tablet too) loads the weights it
+   uses. Licence: src/assets/fonts/OFL.txt. */
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/barlow-latin-400-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./assets/fonts/barlow-latin-500-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./assets/fonts/barlow-latin-600-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Barlow Semi Condensed";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./assets/fonts/barlow-semi-condensed-latin-500-normal.woff2")
+    format("woff2");
+}
+@font-face {
+  font-family: "Barlow Semi Condensed";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./assets/fonts/barlow-semi-condensed-latin-600-normal.woff2")
+    format("woff2");
+}
+
+/* Lets the target flash fade its tint smoothly; without support the tint
+   simply switches off partway, which is still a flash. */
+@property --admin-flash-tint {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+html.tds-admin {
+  /* See the light token block: the muted ink that holds AA on glass. */
+  --tds-ink-3: var(--tds-glass-ink-3);
+  /* Muted text that is on no panel: a page description, a toolbar note, an
+     "Updated" stamp. Its background is the backdrop itself, and on a phone
+     both blue glows sit right behind the page header, where the muted ink
+     above measures 4.1:1. This one holds 4.5:1 even where every glow peaks
+     (tests/theme-contrast.test.mjs computes that point). */
+  --admin-page-muted: var(--tds-ink-2);
+
+  --admin-font:
+    "Barlow", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    sans-serif;
+  --admin-font-display:
+    "Barlow Semi Condensed", "Barlow", ui-sans-serif, system-ui, sans-serif;
+  --admin-control-font-size: 15px;
+
+  /* Radius by rank: the bigger the surface, the rounder. Chips are 999px. */
+  --admin-radius-rail: 22px;
+  --admin-radius-bar: 16px;
+  --admin-radius-panel: 18px;
+  --admin-radius-control: 11px;
+
+  /* Derived from the tokens so they flip with the theme on their own. */
+  --admin-hover: color-mix(in srgb, var(--tds-ink) 6%, transparent);
+  --admin-press: color-mix(in srgb, var(--tds-ink) 10%, transparent);
+  --admin-row-hover: color-mix(in srgb, var(--tds-ink) 3.5%, transparent);
+  --admin-row-stripe: color-mix(in srgb, var(--tds-ink) 2.5%, transparent);
+  --admin-field-edge: color-mix(in srgb, var(--tds-ink-3) 38%, transparent);
+  --admin-field-edge-hover: color-mix(in srgb, var(--tds-ink-3) 65%, transparent);
+  --admin-accent-tint: color-mix(in srgb, var(--tds-accent) 12%, transparent);
+  --admin-accent-tint-strong: color-mix(in srgb, var(--tds-accent) 20%, transparent);
+  --admin-danger-tint: color-mix(in srgb, var(--tds-danger) 11%, transparent);
+  --admin-danger-tint-strong: color-mix(in srgb, var(--tds-danger) 19%, transparent);
+  --admin-focus-halo: 0 0 0 3px color-mix(in srgb, var(--tds-accent) 28%, transparent);
+  /* Dialogs, drawers and menus can sit over anything, including the white
+     label plate in the dark theme, where the 70% strong glass would leave
+     muted text at under 3:1. So overlays use a denser mix of the same colour:
+     about 94% opaque in light and 87% in dark. Still glass, still blurred. */
+  --admin-overlay: color-mix(in srgb, var(--tds-surface) 55%, var(--tds-glass-strong));
+  --admin-blur: blur(18px) saturate(140%);
+  --admin-scrim: rgb(15 23 42 / 0.36);
+  /* The extra lift a floating surface needs on top of the panel shadow. */
+  --admin-lift: 0 28px 70px -28px rgb(15 23 42 / 0.45);
+  --admin-overlay-shadow:
+    inset 0 1px 0 var(--tds-glass-shine), var(--tds-glass-shadow), var(--admin-lift);
+
+  /* Thin, see-through scrollbars so a scroller does not cut a slab out of
+     the glass. Inherited, so inner scroll panes pick it up too. */
+  scrollbar-color: var(--admin-field-edge-hover) transparent;
+
+  /* ── PrimeVue: primary is the sky accent ────────────────────────────────
+     Aura's primary is emerald; the app's accent is sky. Re-pointing the ramp
+     covers every derived variable (outlined and text buttons, checkbox,
+     highlights, focus). Light uses sky-700, the same blue as link text,
+     because white on the brighter accent-solid (sky-600) is 4.1:1 and a
+     button label is not large text; sky-700 gives 5.9:1. */
+  --p-primary-50: var(--p-sky-50);
+  --p-primary-100: var(--p-sky-100);
+  --p-primary-200: var(--p-sky-200);
+  --p-primary-300: var(--p-sky-300);
+  --p-primary-400: var(--p-sky-400);
+  --p-primary-500: var(--p-sky-500);
+  --p-primary-600: var(--p-sky-600);
+  --p-primary-700: var(--p-sky-700);
+  --p-primary-800: var(--p-sky-800);
+  --p-primary-900: var(--p-sky-900);
+  --p-primary-950: var(--p-sky-950);
+  --p-primary-color: var(--tds-accent-ink);
+  --p-primary-hover-color: var(--p-sky-800);
+  --p-primary-active-color: var(--p-sky-900);
+  --p-primary-contrast-color: var(--tds-accent-solid-ink);
+  --p-highlight-background: var(--admin-accent-tint);
+  --p-highlight-focus-background: var(--admin-accent-tint-strong);
+  --p-highlight-color: var(--tds-accent-ink);
+  --p-highlight-focus-color: var(--tds-accent-ink);
+
+  /* ── PrimeVue: text and surfaces ────────────────────────────────────────
+     Content is transparent: a table, tab strip or paginator inside a panel
+     or dialog shows that surface's glass instead of stacking a second
+     translucent layer on it. The popups that take their fill from "content"
+     are given the overlay fill by name further down. */
+  --p-text-color: var(--tds-ink);
+  --p-text-hover-color: var(--tds-ink);
+  --p-text-muted-color: var(--tds-ink-3);
+  --p-text-hover-muted-color: var(--tds-ink-2);
+  --p-content-background: transparent;
+  --p-content-hover-background: var(--admin-hover);
+  --p-content-border-color: var(--tds-glass-edge);
+  --p-content-color: var(--tds-ink);
+  --p-content-hover-color: var(--tds-ink);
+
+  --p-mask-background: var(--admin-scrim);
+  --p-overlay-modal-background: var(--admin-overlay);
+  --p-overlay-modal-border-color: var(--tds-glass-edge);
+  --p-overlay-modal-color: var(--tds-ink);
+  --p-overlay-modal-border-radius: var(--admin-radius-panel);
+  --p-overlay-modal-shadow: var(--admin-overlay-shadow);
+  --p-overlay-select-background: var(--admin-overlay);
+  --p-overlay-select-border-color: var(--tds-glass-edge);
+  --p-overlay-select-color: var(--tds-ink);
+  --p-overlay-select-border-radius: 12px;
+  --p-overlay-select-shadow: var(--admin-overlay-shadow);
+  --p-overlay-popover-background: var(--admin-overlay);
+  --p-overlay-popover-border-color: var(--tds-glass-edge);
+  --p-overlay-popover-color: var(--tds-ink);
+  --p-overlay-popover-border-radius: 14px;
+  --p-overlay-popover-shadow: var(--admin-overlay-shadow);
+  --p-overlay-navigation-shadow: var(--admin-overlay-shadow);
+  --p-menu-background: var(--admin-overlay);
+  --p-menu-border-radius: 12px;
+  --p-tieredmenu-background: var(--admin-overlay);
+  --p-tieredmenu-border-radius: 12px;
+  --p-contextmenu-background: var(--admin-overlay);
+  --p-contextmenu-border-radius: 12px;
+  --p-datepicker-panel-background: var(--admin-overlay);
+  --p-datepicker-panel-border-radius: 12px;
+  --p-tooltip-border-radius: 8px;
+
+  --p-list-padding: 4px;
+  --p-list-option-border-radius: 8px;
+  --p-list-option-color: var(--tds-ink);
+  --p-list-option-focus-color: var(--tds-ink);
+  --p-list-option-focus-background: var(--admin-hover);
+  --p-list-option-group-color: var(--tds-ink-3);
+  --p-list-option-icon-color: var(--tds-ink-3);
+  --p-list-option-icon-focus-color: var(--tds-ink-2);
+  --p-navigation-item-border-radius: 8px;
+  --p-navigation-item-color: var(--tds-ink);
+  --p-navigation-item-focus-color: var(--tds-ink);
+  --p-navigation-item-active-color: var(--tds-ink);
+  --p-navigation-item-focus-background: var(--admin-hover);
+  --p-navigation-item-active-background: var(--admin-press);
+  --p-navigation-item-icon-color: var(--tds-ink-3);
+  --p-navigation-item-icon-focus-color: var(--tds-ink-2);
+  --p-navigation-item-icon-active-color: var(--tds-ink-2);
+  --p-navigation-submenu-label-color: var(--tds-ink-3);
+
+  /* ── PrimeVue: focus ────────────────────────────────────────────────────
+     Buttons and links get a 2px sky ring; fields get a sky border plus a
+     soft halo (Aura's fields show focus by border colour alone). */
+  --p-focus-ring-width: 2px;
+  --p-focus-ring-color: var(--tds-accent);
+  --p-focus-ring-offset: 2px;
+  --p-form-field-focus-ring-shadow: var(--admin-focus-halo);
+
+  /* ── PrimeVue: form fields (InputText, InputNumber, Textarea, Select,
+     MultiSelect, Listbox, Checkbox all derive from these) ─────────────── */
+  --p-form-field-background: var(--tds-glass-sunken);
+  --p-form-field-disabled-background: var(--admin-press);
+  --p-form-field-filled-background: var(--tds-glass-sunken);
+  --p-form-field-filled-hover-background: var(--tds-glass-sunken);
+  --p-form-field-filled-focus-background: var(--tds-glass-sunken);
+  --p-form-field-border-color: var(--admin-field-edge);
+  --p-form-field-hover-border-color: var(--admin-field-edge-hover);
+  --p-form-field-focus-border-color: var(--tds-accent);
+  --p-form-field-invalid-border-color: var(--tds-danger);
+  --p-form-field-color: var(--tds-ink);
+  --p-form-field-disabled-color: var(--tds-ink-3);
+  --p-form-field-placeholder-color: var(--tds-ink-3);
+  /* Muted even when invalid: a red placeholder reads as a wrong value. */
+  --p-form-field-invalid-placeholder-color: var(--tds-ink-3);
+  --p-form-field-float-label-color: var(--tds-ink-3);
+  --p-form-field-float-label-focus-color: var(--tds-accent-ink);
+  --p-form-field-float-label-active-color: var(--tds-ink-3);
+  --p-form-field-icon-color: var(--tds-ink-3);
+  --p-form-field-shadow: none;
+  --p-form-field-border-radius: var(--admin-radius-control);
+  --p-checkbox-border-radius: 6px;
+  --p-checkbox-border-color: var(--admin-field-edge-hover);
+  --p-checkbox-hover-border-color: var(--tds-ink-3);
+  --p-checkbox-focus-border-color: var(--tds-accent);
+  /* MultiSelect chips sit on a sunken field, where the muted token vanishes. */
+  --p-chip-background: var(--admin-press);
+  --p-chip-color: var(--tds-ink);
+
+  /* ── PrimeVue: buttons ──────────────────────────────────────────────────
+     Primary comes from the ramp above. Secondary is the quiet glass button.
+     The filled state colours take their label from the surface token, which
+     is white in light and slate-900 in dark: 6.5:1 and 9.4:1 on danger. */
+  --p-button-label-font-weight: 600;
+  --p-button-padding-x: 0.875rem;
+  --p-button-secondary-background: var(--tds-glass);
+  --p-button-secondary-hover-background: var(--admin-hover);
+  --p-button-secondary-active-background: var(--admin-press);
+  --p-button-secondary-border-color: var(--admin-field-edge);
+  --p-button-secondary-hover-border-color: var(--admin-field-edge-hover);
+  --p-button-secondary-active-border-color: var(--admin-field-edge-hover);
+  --p-button-secondary-color: var(--tds-ink-2);
+  --p-button-secondary-hover-color: var(--tds-ink);
+  --p-button-secondary-active-color: var(--tds-ink);
+  --p-button-secondary-focus-ring-color: var(--tds-accent);
+  --p-button-outlined-secondary-border-color: var(--admin-field-edge);
+  --p-button-outlined-secondary-color: var(--tds-ink-2);
+  --p-button-outlined-secondary-hover-background: var(--admin-hover);
+  --p-button-outlined-secondary-active-background: var(--admin-press);
+  --p-button-text-secondary-color: var(--tds-ink-2);
+  --p-button-text-secondary-hover-background: var(--admin-hover);
+  --p-button-text-secondary-active-background: var(--admin-press);
+  --p-button-outlined-primary-border-color: var(--tds-accent-edge);
+  --p-button-outlined-primary-hover-background: var(--admin-accent-tint);
+  --p-button-outlined-primary-active-background: var(--admin-accent-tint-strong);
+  --p-button-text-primary-hover-background: var(--admin-accent-tint);
+  --p-button-text-primary-active-background: var(--admin-accent-tint-strong);
+
+  --p-button-danger-background: var(--tds-danger);
+  --p-button-danger-hover-background: color-mix(in srgb, var(--tds-danger) 86%, var(--tds-ink));
+  --p-button-danger-active-background: color-mix(in srgb, var(--tds-danger) 74%, var(--tds-ink));
+  --p-button-danger-border-color: var(--tds-danger);
+  --p-button-danger-hover-border-color: var(--p-button-danger-hover-background);
+  --p-button-danger-active-border-color: var(--p-button-danger-active-background);
+  --p-button-danger-color: var(--tds-surface);
+  --p-button-danger-hover-color: var(--tds-surface);
+  --p-button-danger-active-color: var(--tds-surface);
+  --p-button-danger-focus-ring-color: var(--tds-danger);
+  --p-button-outlined-danger-border-color: var(--tds-danger-edge);
+  --p-button-outlined-danger-color: var(--tds-danger);
+  --p-button-outlined-danger-hover-background: var(--admin-danger-tint);
+  --p-button-outlined-danger-active-background: var(--admin-danger-tint-strong);
+  --p-button-text-danger-color: var(--tds-danger);
+  --p-button-text-danger-hover-background: var(--admin-danger-tint);
+  --p-button-text-danger-active-background: var(--admin-danger-tint-strong);
+
+  --p-button-success-background: var(--tds-ok);
+  --p-button-success-hover-background: color-mix(in srgb, var(--tds-ok) 86%, var(--tds-ink));
+  --p-button-success-active-background: color-mix(in srgb, var(--tds-ok) 74%, var(--tds-ink));
+  --p-button-success-border-color: var(--tds-ok);
+  --p-button-success-hover-border-color: var(--p-button-success-hover-background);
+  --p-button-success-active-border-color: var(--p-button-success-active-background);
+  --p-button-success-color: var(--tds-surface);
+  --p-button-success-hover-color: var(--tds-surface);
+  --p-button-success-active-color: var(--tds-surface);
+  --p-button-success-focus-ring-color: var(--tds-ok);
+  --p-button-outlined-success-color: var(--tds-ok);
+  --p-button-text-success-color: var(--tds-ok);
+
+  --p-button-warn-background: var(--tds-warn);
+  --p-button-warn-hover-background: color-mix(in srgb, var(--tds-warn) 86%, var(--tds-ink));
+  --p-button-warn-active-background: color-mix(in srgb, var(--tds-warn) 74%, var(--tds-ink));
+  --p-button-warn-border-color: var(--tds-warn);
+  --p-button-warn-hover-border-color: var(--p-button-warn-hover-background);
+  --p-button-warn-active-border-color: var(--p-button-warn-active-background);
+  --p-button-warn-color: var(--tds-surface);
+  --p-button-warn-hover-color: var(--tds-surface);
+  --p-button-warn-active-color: var(--tds-surface);
+  --p-button-warn-focus-ring-color: var(--tds-warn);
+  --p-button-outlined-warn-border-color: var(--tds-warn-edge);
+  --p-button-outlined-warn-color: var(--tds-warn);
+  --p-button-text-warn-color: var(--tds-warn);
+
+  /* ── PrimeVue: DataTable ────────────────────────────────────────────────
+     Column titles are quiet captions; the rows carry the weight. */
+  --p-datatable-header-background: transparent;
+  --p-datatable-header-cell-background: transparent;
+  --p-datatable-header-cell-hover-background: var(--admin-hover);
+  --p-datatable-header-cell-color: var(--tds-ink-3);
+  --p-datatable-header-cell-hover-color: var(--tds-ink-2);
+  --p-datatable-header-cell-padding: 10px 18px;
+  --p-datatable-header-cell-sm-padding: 8px 14px;
+  --p-datatable-column-title-font-weight: 500;
+  --p-datatable-sort-icon-color: var(--tds-ink-3);
+  /* The sorted column is marked by its ink, not by a filled header cell. */
+  --p-datatable-header-cell-selected-background: transparent;
+  --p-datatable-header-cell-selected-color: var(--tds-accent-ink);
+  --p-datatable-row-background: transparent;
+  --p-datatable-row-hover-background: var(--admin-row-hover);
+  --p-datatable-row-striped-background: var(--admin-row-stripe);
+  --p-datatable-row-color: var(--tds-ink);
+  --p-datatable-row-hover-color: var(--tds-ink);
+  --p-datatable-body-cell-padding: 11px 18px;
+  --p-datatable-body-cell-sm-padding: 8px 14px;
+  --p-datatable-footer-background: transparent;
+  --p-datatable-footer-cell-background: transparent;
+  --p-datatable-border-color: var(--tds-glass-edge);
+  --p-datatable-paginator-bottom-border-width: 0;
+
+  /* ── PrimeVue: Dialog, Drawer, ConfirmDialog ────────────────────────── */
+  --p-dialog-title-font-size: 1.375rem;
+  --p-dialog-title-font-weight: 600;
+  --p-drawer-title-font-size: 1.375rem;
+  --p-drawer-title-font-weight: 600;
+  --p-confirmdialog-icon-color: var(--tds-warn);
+
+  /* ── PrimeVue: Toast ────────────────────────────────────────────────────
+     One neutral glass card for every severity; the state is the icon, the
+     summary colour and a stripe on the leading edge. Aura's dark toasts are
+     a 16% tint over whatever is behind them, which is not a text surface. */
+  --p-toast-border-radius: 14px;
+  --p-toast-blur: 18px;
+  --p-toast-info-background: var(--admin-overlay);
+  --p-toast-info-border-color: var(--tds-glass-edge);
+  --p-toast-info-color: var(--tds-accent-ink);
+  --p-toast-info-detail-color: var(--tds-ink-2);
+  --p-toast-info-shadow: inset 3px 0 0 var(--tds-accent), var(--admin-overlay-shadow);
+  --p-toast-info-close-button-hover-background: var(--admin-hover);
+  --p-toast-info-close-button-focus-ring-color: var(--tds-accent);
+  --p-toast-success-background: var(--admin-overlay);
+  --p-toast-success-border-color: var(--tds-glass-edge);
+  --p-toast-success-color: var(--tds-ok);
+  --p-toast-success-detail-color: var(--tds-ink-2);
+  --p-toast-success-shadow: inset 3px 0 0 var(--tds-led-ok), var(--admin-overlay-shadow);
+  --p-toast-success-close-button-hover-background: var(--admin-hover);
+  --p-toast-success-close-button-focus-ring-color: var(--tds-accent);
+  --p-toast-warn-background: var(--admin-overlay);
+  --p-toast-warn-border-color: var(--tds-glass-edge);
+  --p-toast-warn-color: var(--tds-warn);
+  --p-toast-warn-detail-color: var(--tds-ink-2);
+  --p-toast-warn-shadow: inset 3px 0 0 var(--tds-led-warn), var(--admin-overlay-shadow);
+  --p-toast-warn-close-button-hover-background: var(--admin-hover);
+  --p-toast-warn-close-button-focus-ring-color: var(--tds-accent);
+  --p-toast-error-background: var(--admin-overlay);
+  --p-toast-error-border-color: var(--tds-glass-edge);
+  --p-toast-error-color: var(--tds-danger);
+  --p-toast-error-detail-color: var(--tds-ink-2);
+  --p-toast-error-shadow: inset 3px 0 0 var(--tds-led-bad), var(--admin-overlay-shadow);
+  --p-toast-error-close-button-hover-background: var(--admin-hover);
+  --p-toast-error-close-button-focus-ring-color: var(--tds-accent);
+  --p-toast-secondary-background: var(--admin-overlay);
+  --p-toast-secondary-border-color: var(--tds-glass-edge);
+  --p-toast-secondary-color: var(--tds-ink);
+  --p-toast-secondary-detail-color: var(--tds-ink-2);
+  --p-toast-secondary-shadow: var(--admin-overlay-shadow);
+  --p-toast-secondary-close-button-hover-background: var(--admin-hover);
+  --p-toast-secondary-close-button-focus-ring-color: var(--tds-accent);
+
+  /* ── PrimeVue: Tag, on the same opaque soft tints as the status chips ── */
+  --p-tag-border-radius: 999px;
+  --p-tag-font-size: 0.78125rem;
+  --p-tag-font-weight: 600;
+  --p-tag-padding: 0.1875rem 0.5625rem;
+  --p-tag-primary-background: var(--tds-accent-soft);
+  --p-tag-primary-color: var(--tds-accent-ink);
+  --p-tag-info-background: var(--tds-accent-soft);
+  --p-tag-info-color: var(--tds-accent-ink);
+  --p-tag-secondary-background: var(--tds-muted);
+  --p-tag-secondary-color: var(--tds-ink-2);
+  --p-tag-success-background: var(--tds-ok-soft);
+  --p-tag-success-color: var(--tds-ok);
+  --p-tag-warn-background: var(--tds-warn-soft);
+  --p-tag-warn-color: var(--tds-warn);
+  --p-tag-danger-background: var(--tds-danger-soft);
+  --p-tag-danger-color: var(--tds-danger);
+}
+
+/* Dark: the filled primary is the bright accent with dark ink (8.3:1), which
+   is what Aura's dark scheme does on its own once the ramp is sky; it has to
+   be restated because the unlayered block above outranks Aura's dark rule. */
+html.tds-dark.tds-admin {
+  --p-primary-color: var(--tds-accent-solid);
+  --p-primary-hover-color: var(--p-sky-300);
+  --p-primary-active-color: var(--p-sky-200);
+  --p-form-field-float-label-focus-color: var(--tds-accent);
+  --admin-scrim: rgb(2 6 23 / 0.62);
+  --admin-lift: 0 28px 70px -28px rgb(0 0 0 / 0.8);
+}
+
+/* Fields are 40px with a fine pointer. With a finger they grow to 44px and
+   their text to 16px, the size below which iOS zooms the page on focus. */
+@media (pointer: coarse) {
+  html.tds-admin {
+    --admin-control-font-size: 16px;
+    --p-form-field-padding-y: 0.625rem;
+    --p-paginator-nav-button-width: 2.75rem;
+    --p-paginator-nav-button-height: 2.75rem;
+    /* A sortable column title is a button; with 10px it is 41px tall. */
+    --p-datatable-header-cell-padding: 12px 18px;
+  }
+}
+
+/* A browser without color-mix() would leave every derived value above
+   invalid, and an invalid overlay fill is a see-through dialog. (The build
+   also writes a fallback of its own before each color-mix, but that is the
+   first colour at full strength: a hover tint would become solid ink. These
+   come later and win.) */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  html.tds-admin {
+    --admin-hover: rgb(100 116 139 / 0.12);
+    --admin-press: rgb(100 116 139 / 0.2);
+    --admin-row-hover: rgb(100 116 139 / 0.07);
+    --admin-row-stripe: rgb(100 116 139 / 0.05);
+    --admin-field-edge: var(--tds-edge-strong);
+    --admin-field-edge-hover: var(--tds-ink-4);
+    --admin-accent-tint: var(--tds-accent-soft);
+    --admin-accent-tint-strong: var(--tds-accent-soft-hover);
+    --admin-danger-tint: var(--tds-danger-soft);
+    --admin-danger-tint-strong: var(--tds-danger-soft);
+    --admin-focus-halo: 0 0 0 3px rgb(56 189 248 / 0.3);
+    --admin-overlay: var(--tds-surface);
+    --p-button-danger-hover-background: var(--tds-danger);
+    --p-button-danger-active-background: var(--tds-danger);
+    --p-button-success-hover-background: var(--tds-ok);
+    --p-button-success-active-background: var(--tds-ok);
+    --p-button-warn-hover-background: var(--tds-warn);
+    --p-button-warn-active-background: var(--tds-warn);
+  }
+}
+
+/* Opaque fallbacks. Without backdrop-filter, whatever content scrolls under
+   (the top bar, dialogs, drawers, menus) must not show through as ghost
+   text, so those fills go solid; panels and tiles sit on the smooth backdrop
+   and need nothing. Only the unprefixed property is tested, on purpose.
+   Whether a rule also gets `-webkit-backdrop-filter` depends on where it is
+   written: the production build adds it to this file, the dev server and
+   SFC styles do not (autoprefixer's targets no longer need it). A Safari
+   older than 18 therefore lands here in every case, with solid fills,
+   instead of sometimes getting neither the blur nor the fallback. */
+@supports not (backdrop-filter: blur(1px)) {
+  html.tds-admin {
+    --tds-glass-strong: var(--tds-surface);
+    --admin-overlay: var(--tds-surface);
+  }
+}
+
+/* The user asked the OS for less transparency: every glass surface becomes
+   the plain card palette and the blur is dropped. The backdrop stays; it is
+   a background, not a layer anything is seen through. */
+@media (prefers-reduced-transparency: reduce) {
+  html.tds-admin {
+    --tds-glass: var(--tds-surface);
+    --tds-glass-strong: var(--tds-surface);
+    --tds-glass-sunken: var(--tds-sunken);
+    --tds-glass-edge: var(--tds-edge);
+    --tds-glass-shine: transparent;
+    --admin-overlay: var(--tds-surface);
+    --admin-blur: none;
+    --p-toast-blur: 0px;
+  }
+}
+
+/* ── Unlayered property rules: the three a utility must not undo ─────────── */
+
+/* Outranks the unlayered `body` font rule near the top by specificity. Body,
+   not a wrapper, so teleported dialogs and menus are in the same face. The
+   page colour is repeated here for the overscroll area outside the shell. */
+html.tds-admin body {
+  font-family: var(--admin-font);
+  font-size: 15px;
+  line-height: 1.45;
+  background-color: var(--tds-admin-bg);
+}
+
+/* The backdrop is a viewport-fixed layer rather than `background-attachment:
+   fixed` on the element: that property is ignored on iOS and forces
+   main-thread scrolling in Chromium, and the result on screen is the same
+   three glows standing still while the content scrolls. `isolation` keeps the
+   negative z-index inside this element, so the layer sits above the element's
+   own background and below everything in it. */
+html.tds-admin .admin-backdrop {
+  isolation: isolate;
+}
+html.tds-admin .admin-backdrop::before,
+html.tds-admin .admin-backdrop::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60rem 40rem at 8% -10%, var(--tds-admin-glow-a), transparent 60%),
+    radial-gradient(55rem 42rem at 100% 0%, var(--tds-admin-glow-b), transparent 62%),
+    radial-gradient(50rem 30rem at 55% 115%, var(--tds-admin-glow-c), transparent 60%),
+    var(--tds-admin-bg);
+}
+/* Content scrolling past a sticky bar must not show in the gap between the
+   window's top edge and the bar. The same layer again (same box, same paint,
+   so it cannot be told from the one behind it), cut down to the top
+   `--admin-backdrop-cover` of the window and stacked over the content but
+   under the bar (z-index 5) and the rail (6). Unset, it covers nothing. */
+html.tds-admin .admin-backdrop::after {
+  z-index: 4;
+  clip-path: inset(0 0 calc(100% - var(--admin-backdrop-cover, 0px)) 0);
+}
+
+/* A ring and a tint that fade out, drawn as an outline and a background
+   image so neither the element's own background nor its shadow is replaced
+   (it works the same on a table row and on a glass card). */
+@keyframes admin-target-flash {
+  0%, 30% {
+    --admin-flash-tint: 16%;
+    outline-color: var(--tds-accent);
+  }
+  100% {
+    --admin-flash-tint: 0%;
+    outline-color: transparent;
+  }
+}
+html.tds-admin .admin-target-flash {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--tds-accent) var(--admin-flash-tint), transparent) 0 0
+  );
+  animation: admin-target-flash 2.4s ease-out 1 both;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No pulse: held steady for as long as the class is on. */
+  html.tds-admin .admin-target-flash {
+    --admin-flash-tint: 12%;
+    outline-color: var(--tds-accent);
+    animation: none;
+  }
+}
+/* The build writes a solid accent fill as the no-color-mix fallback for the
+   tint above. A ring alone is the better flash there. */
+@supports not (color: color-mix(in srgb, red, blue)) {
+  html.tds-admin .admin-target-flash {
+    background-image: none;
+  }
+}
+
+/* ── Layered property rules: what a variable cannot express ──────────────── */
+@layer primevue {
+  /* Baseline focus ring for native controls and links. Zero specificity
+     beyond the pseudo-class, so any PrimeVue component that draws its own
+     focus (all of them do, from the variables above) keeps it. Not for
+     `tabindex="-1"`: that is a region or heading focused by script (the
+     shell moves focus to the content after a navigation), and a ring around
+     a whole page says nothing. */
+  :where(html.tds-admin) :focus-visible:where(:not([tabindex="-1"])) {
+    outline: 2px solid var(--tds-accent);
+    outline-offset: 2px;
+  }
+
+  /* PrimeVue hard-codes 1rem here. Sized variants keep their own size. */
+  html.tds-admin .p-button:not(.p-button-sm, .p-button-lg) {
+    font-size: 15px;
+  }
+  html.tds-admin .p-inputtext:not(.p-inputtext-sm, .p-inputtext-lg),
+  html.tds-admin .p-textarea:not(.p-textarea-sm, .p-textarea-lg),
+  html.tds-admin .p-select:not(.p-select-sm, .p-select-lg) .p-select-label,
+  html.tds-admin .p-multiselect:not(.p-multiselect-sm, .p-multiselect-lg) .p-multiselect-label {
+    font-size: var(--admin-control-font-size);
+  }
+
+  /* The surfaces content can scroll under. No mask blur: a blurred mask
+     would be the backdrop root for the dialog inside it, which would then
+     blur only the mask's flat tint. */
+  html.tds-admin .p-dialog,
+  html.tds-admin .p-drawer,
+  html.tds-admin .p-select-overlay,
+  html.tds-admin .p-multiselect-overlay,
+  html.tds-admin .p-autocomplete-overlay,
+  html.tds-admin .p-popover,
+  html.tds-admin .p-menu-overlay,
+  html.tds-admin .p-tieredmenu-overlay,
+  html.tds-admin .p-contextmenu,
+  html.tds-admin .p-datepicker-panel {
+    backdrop-filter: var(--admin-blur);
+  }
+
+  html.tds-admin .p-dialog-title,
+  html.tds-admin .p-drawer-title {
+    font-family: var(--admin-font-display);
+    line-height: 1.15;
+    letter-spacing: 0.005em;
+  }
+  /* So a confirmation can list what will be affected, one item per line. */
+  html.tds-admin .p-confirmdialog-message {
+    white-space: pre-line;
+  }
+  /* PrimeVue gives a toast a fixed 25rem, 20px in from the corner: wider than
+     a phone, where its left edge (and the start of every message) was cut off. */
+  html.tds-admin .p-toast {
+    max-width: calc(100vw - 40px);
+  }
+
+  html.tds-admin .p-datatable-header-cell {
+    font-size: 13.5px;
+  }
+  /* A table that ends the panel needs no rule under its last row. */
+  html.tds-admin .p-datatable:not(:has(.p-datatable-paginator-bottom, .p-datatable-tfoot, .p-datatable-footer)) .p-datatable-tbody > tr:last-child > td {
+    border-bottom-width: 0;
+  }
+
+  /* .admin-dialog: one width rule, a header in the display face (above),
+     a body that scrolls and a footer that stays in view. */
+  html.tds-admin .admin-dialog {
+    width: min(var(--admin-dialog-width, 34rem), calc(100vw - 24px));
+    max-height: min(92dvh, 60rem);
+  }
+  html.tds-admin .admin-dialog .p-dialog-header {
+    gap: 12px;
+    padding: 18px 22px 10px;
+  }
+  html.tds-admin .admin-dialog .p-dialog-content {
+    padding: 6px 22px 22px;
+  }
+  html.tds-admin .admin-dialog .p-dialog-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 22px;
+    border-top: 1px solid var(--tds-glass-edge);
+  }
+
+  /* .admin-drawer: a side sheet, rounded on the edge that faces the page. */
+  html.tds-admin .admin-drawer {
+    width: min(var(--admin-drawer-width, 30rem), 100vw);
+  }
+  html.tds-admin .p-drawer-right .admin-drawer {
+    border-radius: var(--admin-radius-rail) 0 0 var(--admin-radius-rail);
+  }
+  html.tds-admin .p-drawer-left .admin-drawer {
+    border-radius: 0 var(--admin-radius-rail) var(--admin-radius-rail) 0;
+  }
+  html.tds-admin .admin-drawer .p-drawer-header {
+    gap: 12px;
+    padding: 18px 22px 10px;
+  }
+  html.tds-admin .admin-drawer .p-drawer-content {
+    padding: 6px 22px 22px;
+  }
+  html.tds-admin .admin-drawer .p-drawer-footer {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 14px 22px;
+    border-top: 1px solid var(--tds-glass-edge);
+  }
+  @media (max-width: 480px) {
+    /* At this width the sheet is the whole screen. */
+    html.tds-admin .p-drawer-right .admin-drawer,
+    html.tds-admin .p-drawer-left .admin-drawer {
+      border-radius: 0;
+    }
+  }
+
+  /* Helper surfaces for chrome the kit has no component for. */
+  html.tds-admin .admin-glass {
+    background: var(--tds-glass);
+    border: 1px solid var(--tds-glass-edge);
+    box-shadow: inset 0 1px 0 var(--tds-glass-shine), var(--tds-glass-shadow);
+  }
+  html.tds-admin .admin-glass--strong {
+    background: var(--tds-glass-strong);
+  }
+  html.tds-admin .admin-glass--blur {
+    backdrop-filter: var(--admin-blur);
+  }
+
+  /* One labelled row of a form. */
+  html.tds-admin .admin-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  html.tds-admin .admin-label {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--tds-ink-2);
+  }
+  html.tds-admin .admin-hint {
+    font-size: 12.5px;
+    color: var(--tds-ink-3);
+  }
+  html.tds-admin .admin-error {
+    font-size: 13.5px;
+    color: var(--tds-danger);
+  }
+
+  /* The one touch-target rule. It lives here, on the root scope, rather than
+     in each section's scoped style, because a scoped rule cannot reach a
+     dialog that is teleported to <body>. Option rows and the items of a
+     popup menu are not inside any `.admin-touch` element (their panel is
+     teleported too), so they are sized for the whole admin. */
+  @media (pointer: coarse) {
+    html.tds-admin .admin-touch :is(.p-button, .p-inputtext, .p-textarea, .p-select, .p-multiselect) {
+      min-height: 44px;
+    }
+    html.tds-admin .admin-touch .p-button-icon-only {
+      min-width: 44px;
+    }
+    html.tds-admin .admin-touch .p-datatable-row-toggle-button {
+      width: 44px;
+      height: 44px;
+    }
+    /* The box stays 20px; the invisible input over it grows to 44px. */
+    html.tds-admin .admin-touch .p-checkbox-input {
+      inset-block-start: -12px;
+      inset-inline-start: -12px;
+      width: calc(100% + 24px);
+      height: calc(100% + 24px);
+    }
+    html.tds-admin :is(.p-select-option, .p-multiselect-option, .p-menu-item-link) {
+      min-height: 44px;
+    }
+    /* The X of a question (the shared ConfirmDialog carries no admin class)
+       and of a toast, which an error keeps on screen for up to 10 s. */
+    html.tds-admin :is(.p-dialog-close-button, .p-toast-close-button) {
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+}

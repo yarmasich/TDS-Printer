@@ -42,7 +42,7 @@ function clearCaptionY(label: { outline: { y: number; h: number }; printOn: { y:
 <template>
   <section class="print-workspace" :class="{ compact }" aria-label="Label print workspace">
     <div v-if="!compact" class="workspace-toolbar">
-      <div><strong>{{ template.material_sku || 'Custom material' }}</strong><small>Operator view · 300 dpi design grid</small></div>
+      <div class="workspace-title"><strong>{{ template.material_sku || 'Custom material' }}</strong><small>Operator view · 300 dpi design grid</small></div>
       <div class="workspace-tools">
         <select v-if="stock" name="preview_mode" v-model="view" aria-label="Preview mode"><option value="labels">Labels</option><option value="raster">Carrier raster</option></select>
         <button type="button" :aria-pressed="guides" @click="guides = !guides">{{ guides ? 'Hide guides' : 'Show guides' }}</button>
@@ -50,7 +50,7 @@ function clearCaptionY(label: { outline: { y: number; h: number }; printOn: { y:
       </div>
     </div>
     <div class="workspace-stage" :aria-busy="loading">
-      <div class="workspace-sheet" :style="{ width: `${zoom * 100}%` }">
+      <div class="workspace-sheet" :class="{ 'workspace-sheet--fit': zoom === 1 }" :style="{ width: `${zoom * 100}%` }">
         <div v-if="showLabels && sheet" class="workspace-dimension">{{ mm(sheet.w) }} × {{ mm(sheet.h) }} mm · each label</div>
         <div v-else class="workspace-dimension">{{ mm(width) }} mm · carrier raster width</div>
         <svg v-if="showLabels && stock && sheet" :viewBox="`-25 -50 ${sheet.w * 2 + sheet.gap + 50} ${sheet.h + 110}`" role="img" aria-label="Two labels drawn from the Panduit material: white print-on areas, clear film, and ink where it will print">
@@ -94,34 +94,59 @@ function clearCaptionY(label: { outline: { y: number; h: number }; printOn: { y:
     <div class="workspace-status" role="status"><span>{{ loading ? 'Updating preview…' : error && errorKind === 'transport' ? 'Preview could not update' : error && src ? 'Last valid preview · current settings rejected' : error ? 'Current settings rejected' : src ? 'Live preview' : 'Preview unavailable' }}</span><span>{{ showLabels ? 'Label appearance · proportional view' : `${mm(height)} mm carrier raster height` }}</span></div>
     <p v-if="error" class="workspace-error" role="alert">{{ error }}<span v-if="src && errorKind !== 'transport'"> The image shows the last valid settings. Reduce character width or font size to update it.</span><span v-if="errorKind === 'transport'"> Check your connection and retry. <button type="button" @click.stop="emit('retry')" @keydown.stop>Retry preview</button></span></p>
     <p v-for="warning in stock?.warnings ?? []" :key="warning" class="workspace-error" role="alert">{{ warning }} Apply the full material layout or move the text areas.</p>
-    <p v-if="showLabels && !compact" class="workspace-note">Label outlines and white print-on areas come from the Panduit EasyMark catalog; the checkerboard is clear film. Ink is drawn where it will print, so text outside the white area shows on the film. Each label's top is drawn at the top of its row.</p>
-    <p v-else-if="!compact" class="workspace-note">Dashed guides mark the configured text areas, not the label cut lines. Guides are not printed. Screen size is not physical size.</p>
-    <div v-if="material && stock && !compact" class="manufacturer-reference">
-      <div class="reference-heading"><strong>Panduit · {{ stock.kind ?? material.sku }}</strong><a href="https://www.panduit.com/content/dam/panduit/en/website/support/download-center/documents/desktop-printers-and-labels-guide-web-idcb101-sa-eng.pdf" target="_blank" rel="noopener noreferrer">Manufacturer guide ↗</a></div>
-      <dl><div><dt>Label size</dt><dd>{{ material.label_width_mm?.toFixed(1) }} × {{ material.label_length_mm?.toFixed(1) }} mm</dd></div><div><dt>Print-on height</dt><dd>{{ material.print_on_height_mm ? `${material.print_on_height_mm.toFixed(1)} mm` : 'Whole label' }}</dd></div><div v-if="spec"><dt>Cable diameter</dt><dd>{{ (spec.min_od_in * 25.4).toFixed(1) }}–{{ (spec.max_od_in * 25.4).toFixed(1) }} mm</dd></div></dl>
-      <p>Manufacturer dimensions are a reference. Your draft’s positioning and calibration remain editable.</p>
-    </div>
+    <!-- Reference reading, not a control: folded away so the picture and its
+         status stay in view while the settings beside it are edited. -->
+    <details v-if="!compact" class="workspace-about">
+      <summary>About this preview</summary>
+      <p v-if="showLabels" class="workspace-note">Label outlines and white print-on areas come from the Panduit EasyMark catalog; the checkerboard is clear film. Ink is drawn where it will print, so text outside the white area shows on the film. Each label's top is drawn at the top of its row.</p>
+      <p v-else class="workspace-note">Dashed guides mark the configured text areas, not the label cut lines. Guides are not printed. Screen size is not physical size.</p>
+      <div v-if="material && stock" class="manufacturer-reference">
+        <div class="reference-heading"><strong>Panduit · {{ stock.kind ?? material.sku }}</strong><a href="https://www.panduit.com/content/dam/panduit/en/website/support/download-center/documents/desktop-printers-and-labels-guide-web-idcb101-sa-eng.pdf" target="_blank" rel="noopener noreferrer">Manufacturer guide ↗</a></div>
+        <dl><div><dt>Label size</dt><dd>{{ material.label_width_mm?.toFixed(1) }} × {{ material.label_length_mm?.toFixed(1) }} mm</dd></div><div><dt>Print-on height</dt><dd>{{ material.print_on_height_mm ? `${material.print_on_height_mm.toFixed(1)} mm` : 'Whole label' }}</dd></div><div v-if="spec"><dt>Cable diameter</dt><dd>{{ (spec.min_od_in * 25.4).toFixed(1) }}–{{ (spec.max_od_in * 25.4).toFixed(1) }} mm</dd></div></dl>
+        <p>Manufacturer dimensions are a reference. Your draft’s positioning and calibration remain editable.</p>
+      </div>
+    </details>
   </section>
 </template>
 <style scoped>
-.print-workspace { border:1px solid var(--tds-edge); border-radius:12px; overflow:hidden; background:var(--tds-surface); color:var(--tds-ink-2); }
-.workspace-toolbar,.workspace-status,.reference-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
-.workspace-toolbar { padding:16px 18px; border-bottom:1px solid var(--tds-edge); }
-.workspace-toolbar strong { font-size:16px; } .workspace-toolbar small { display:block; margin-top:3px; color:var(--tds-ink-3); }
-.workspace-tools { display:flex; gap:8px; flex-wrap:wrap; }
-.workspace-tools button,.workspace-tools select { padding:7px 10px; border:1px solid var(--tds-edge-strong); border-radius:6px; background:var(--tds-surface); color:var(--tds-ink); font-size:12px; cursor:pointer; }
+/* Chrome around the label plate. The plate itself (.workspace-stage) is the
+   one opaque surface here: it stays on the non-flipping --tds-stage-* family
+   in both themes, because a label is black ink on white stock. */
+.print-workspace { border:1px solid var(--tds-glass-edge); border-radius:14px; overflow:hidden; background:var(--tds-glass-sunken); color:var(--tds-ink-2); }
+.workspace-toolbar,.workspace-status,.reference-heading { display:flex; justify-content:space-between; align-items:center; gap:8px 12px; flex-wrap:wrap; }
+.workspace-toolbar { padding:10px 12px 10px 14px; border-bottom:1px solid var(--tds-glass-edge); }
+.workspace-title { min-width:0; }
+.workspace-toolbar strong { display:block; font-size:15px; font-weight:600; color:var(--tds-ink); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.workspace-toolbar small { display:block; margin-top:1px; font-size:12.5px; color:var(--tds-ink-3); }
+.workspace-tools { display:flex; gap:6px; flex-wrap:wrap; }
+.workspace-tools button,.workspace-tools select { min-height:34px; padding:0 10px; border:1px solid var(--admin-field-edge); border-radius:9px; background:var(--tds-glass); color:var(--tds-ink); font:inherit; font-size:13.5px; cursor:pointer; }
+.workspace-tools button:hover,.workspace-tools select:hover { border-color:var(--admin-field-edge-hover); }
 .workspace-tools button[aria-pressed=true] { color:var(--tds-accent-ink); border-color:var(--tds-accent-edge); background:var(--tds-accent-soft); }
-.workspace-tools :focus-visible { outline:2px solid var(--tds-accent); outline-offset:2px; }
-.workspace-stage { padding:24px; overflow:auto; max-height:65vh; background-color:var(--tds-stage); color:var(--tds-stage-ink); background-image:radial-gradient(var(--tds-stage-edge-strong) .7px, transparent .7px); background-size:16px 16px; }
+.workspace-tools :focus-visible,.workspace-about summary:focus-visible,.workspace-error button:focus-visible { outline:2px solid var(--tds-accent); outline-offset:2px; }
+.workspace-stage { padding:20px; overflow:auto; max-height:var(--workspace-stage-max, 65vh); background-color:var(--tds-stage); color:var(--tds-stage-ink); background-image:radial-gradient(var(--tds-stage-edge-strong) .7px, transparent .7px); background-size:16px 16px; }
 .workspace-sheet { min-width:100%; } .workspace-sheet > svg { display:block; width:100%; }
-.workspace-dimension { text-align:center; color:var(--tds-stage-ink-3); font:11px ui-monospace,monospace; margin-bottom:8px; }
-.workspace-status { font-size:11px; padding:10px 16px; background:var(--tds-sunken); border-top:1px solid var(--tds-edge); }
-.workspace-note,.workspace-error { padding:10px 16px; margin:0; font-size:12px; color:var(--tds-ink-3); } .workspace-error { color:var(--tds-danger); }
-.manufacturer-reference { padding:16px; border-top:1px solid var(--tds-edge); }
-.reference-heading { font-size:13px; } .reference-heading a { color:var(--tds-accent-ink); text-decoration:underline; font-size:12px; }
-.manufacturer-reference dl { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:16px 0; }
-.manufacturer-reference dt,.manufacturer-reference p { font-size:11px; color:var(--tds-ink-3); } .manufacturer-reference dd { font-size:14px; margin:4px 0 0; font-variant-numeric:tabular-nums; }
+/* "Fit to view" means the whole sheet, tall labels included: a host that
+   limits the stage gives the picture the same limit, and the SVG letterboxes
+   inside it instead of running under a scrollbar. */
+.workspace-sheet--fit > svg { max-height:var(--workspace-fit-height, none); }
+.workspace-dimension { text-align:center; color:var(--tds-stage-ink-3); font-size:12.5px; font-variant-numeric:tabular-nums; margin-bottom:8px; }
+.workspace-status { font-size:12.5px; padding:8px 14px; border-top:1px solid var(--tds-glass-edge); color:var(--tds-ink-3); }
+.workspace-note,.workspace-error { padding:8px 14px; margin:0; font-size:13px; line-height:1.45; color:var(--tds-ink-3); }
+.workspace-error { color:var(--tds-danger); border-top:1px solid var(--tds-glass-edge); }
+.workspace-error button { margin-left:4px; padding:0 10px; min-height:30px; border:1px solid var(--tds-danger-edge); border-radius:8px; background:var(--tds-danger-soft); color:var(--tds-danger); font:inherit; font-weight:600; cursor:pointer; }
+.workspace-about { border-top:1px solid var(--tds-glass-edge); }
+.workspace-about summary { display:flex; align-items:center; gap:8px; padding:8px 14px; font-size:13px; font-weight:500; color:var(--tds-ink-2); cursor:pointer; }
+.workspace-about summary::before { content:""; flex:none; width:7px; height:7px; margin:0 2px 0 3px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(-45deg); transition:transform .15s; }
+.workspace-about[open] > summary::before { transform:rotate(45deg); }
+.workspace-about summary::-webkit-details-marker { display:none; }
+@media (prefers-reduced-motion: reduce) { .workspace-about summary::before { transition:none; } }
+.workspace-about summary:hover { color:var(--tds-ink); }
+.workspace-about .workspace-note { padding-top:0; }
+.manufacturer-reference { padding:10px 14px 12px; border-top:1px solid var(--tds-glass-edge); }
+.reference-heading { font-size:13.5px; color:var(--tds-ink); } .reference-heading a { color:var(--tds-accent-ink); text-decoration:underline; text-underline-offset:3px; font-size:13px; }
+.manufacturer-reference dl { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:10px 0; }
+.manufacturer-reference dt,.manufacturer-reference p { margin:0; font-size:12.5px; color:var(--tds-ink-3); } .manufacturer-reference dd { font-size:14px; margin:2px 0 0; color:var(--tds-ink); font-variant-numeric:tabular-nums; }
 .compact .workspace-stage { padding:10px; }
 @media(max-width:600px) { .workspace-stage { padding:10px; } .manufacturer-reference dl { grid-template-columns:1fr; } }
-@media (pointer:coarse), (max-width:1100px) { .workspace-tools button, .workspace-tools select, .workspace-error button { min-height:44px; } }
+@media (pointer:coarse), (max-width:1100px) { .workspace-tools button, .workspace-tools select, .workspace-error button { min-height:44px; } .workspace-about summary { min-height:44px; } .reference-heading a { display:inline-flex; align-items:center; min-height:44px; } }
 </style>

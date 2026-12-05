@@ -1,16 +1,33 @@
 {
+  "id": "/",
   "name": "TDS Printer",
-  "short_name": "TDS Print",
+  "short_name": "TDS Printer",
   "description": "Cable-label printing for data halls.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f8fafc",
-  "theme_color": "#0f172a",
+  "background_color": "#eef2f8",
+  "theme_color": "#eef2f8",
   "icons": [
     { "src": "/icon.svg", "type": "image/svg+xml", "sizes": "any" },
     { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
     { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Print",
+      "short_name": "Print",
+      "description": "Find cable labels and print them.",
+      "url": "/",
+      "icons": [{ "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Kiosk",
+      "short_name": "Kiosk",
+      "description": "This tablet as the kiosk of one site.",
+      "url": "/kiosk",
+      "icons": [{ "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" }]
+    }
   ]
 }

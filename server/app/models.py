@@ -259,6 +259,8 @@ class CartItem(SQLModel, table=True):
 
 
 class PrintLog(SQLModel, table=True):
+    # A station's own recent prints, newest first (GET /api/cart/recent).
+    __table_args__ = (Index("ix_printlog_station_ts", "station_id", "ts"),)
     station_id: Optional[int] = None
     station_name: str = ""
     printer_name: str = ""
@@ -285,6 +287,13 @@ class PrintLog(SQLModel, table=True):
     right_text: str = ""
     status: str = "ok"
     error: str = ""
+    # The catalogue label printed and its discipline, written by the cart and
+    # the direct print route. Null on rows written before these columns and on
+    # prints of a template's own text. No foreign keys, like project_id and
+    # station_id: history outlives re-imports and deletes, so the label may be
+    # gone or its id reused. Compare the printed text before trusting it.
+    label_id: Optional[int] = Field(default=None, index=True)
+    discipline_id: Optional[int] = None
 
 
 class ApiKey(SQLModel, table=True):

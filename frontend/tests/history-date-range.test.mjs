@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 import { ref } from 'vue';
 import { historyDateRange } from '../src/utils/historyDateRange.ts';
+import { HISTORY_PAGE_LIMIT } from '../src/data/history.ts';
 
 test('history accepts open-ended dates and converts local values to API timestamps', () => {
   assert.deepEqual(historyDateRange('', ''), {since: undefined, until: undefined, error: ''});
@@ -33,7 +34,7 @@ test('invalid history range sends no requests and retains the previous results',
   const script = source.match(/<script setup lang="ts">([\s\S]*?)<\/script>/)[1].replace(/^import .*;\n/gm, '');
   const js = ts.transpileModule(script, {compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext}}).outputText;
   let requests = 0;
-  const page = new Function('ref', 'onMounted', 'onBeforeUnmount', 'api', 'historyDateRange', `${js};return {load, since, until, logs, error, loading};`)(ref, () => {}, () => {}, {get: async () => {requests++; throw new Error('Unexpected request');}}, historyDateRange);
+  const page = new Function('ref', 'onMounted', 'onBeforeUnmount', 'api', 'historyDateRange', 'onActivated', 'onDeactivated', 'useAdminTarget', 'HISTORY_PAGE_LIMIT', `${js};return {load, since, until, logs, error, loading};`)(ref, () => {}, () => {}, {get: async () => {requests++; throw new Error('Unexpected request');}}, historyDateRange, () => {}, () => {}, () => {}, HISTORY_PAGE_LIMIT);
   page.logs.value = [{id: 42}];
   page.since.value = '2026-10-02T09:00';
   page.until.value = '2026-10-01T09:00';

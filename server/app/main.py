@@ -20,6 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .api import (
     admin_auth,
+    admin_overview,
     stations,
     api_keys,
     auth_names,
@@ -77,6 +78,8 @@ app.include_router(imports_api.router, dependencies=_admin)
 app.include_router(cart.router)
 app.include_router(print_api.router)
 app.include_router(history.router, dependencies=_admin)
+# Carries its own admin guard (router-level), like stations.
+app.include_router(admin_overview.router)
 app.include_router(api_keys.router, dependencies=_admin)
 # Integration router does its own per-route API-key auth (not the admin JWT).
 app.include_router(integrations.router)

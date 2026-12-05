@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pillFor, warningSuffix, withWarnings } from '../src/data/printerPill.ts';
+import { pillFor, stateWord, warningSentences, warningSuffix, withWarnings } from '../src/data/printerPill.ts';
 
 const reachable = (state, warnings) => ({ printer_id: 1, ok: true, ms: 4, error: '', device_status: state ? { state, ...(warnings ? { warnings } : {}) } : null });
 
@@ -75,4 +75,41 @@ test('warning text is sentence case without capitals', () => {
   assert.equal(warningSuffix(['media_low', 'ribbon_low', 'maintenance_due']), ' · labels low · ribbon low · maintenance due');
   assert.equal(warningSuffix(null), '');
   assert.equal(withWarnings('Cover open', ['ribbon_low']), 'Cover open · ribbon low');
+});
+
+// ── stateWord: the pill's state as the operator chip says it (additive) ──
+
+test('stateWord says every pill state in words, as the operator chip shows it', () => {
+  const cases = [
+    [reachable('cover_open'), 'Cover open'],
+    [reachable('no_media'), 'No labels'],
+    [reachable('error'), 'Printer error'],
+    [{ printer_id: 1, ok: false, ms: null, error: 'refused' }, 'Offline'],
+    [{ printer_id: 1, ok: false, ms: null, error: 'Printer is busy' }, 'Busy'],
+    [reachable('busy'), 'Printing'],
+    [reachable('ready'), 'Ready'],
+    [reachable('ready', ['ribbon_low']), 'Ready · ribbon low'],
+    [reachable('busy', ['ribbon_low']), 'Printing · ribbon low'],
+    [undefined, 'Not checked'],
+    [null, 'Checking'],
+  ];
+  for (const [ping, word] of cases) assert.equal(stateWord(pillFor(ping)), word, JSON.stringify(ping));
+});
+
+test('stateWord reads "Ready" whatever the round trip took, and never shows milliseconds', () => {
+  for (const ms of [0, 4, 120, 9999]) assert.equal(stateWord(pillFor({ ...reachable('ready'), ms })), 'Ready');
+});
+
+test('stateWord leaves the pill itself unchanged (it is additive)', () => {
+  const pill = pillFor(reachable('cover_open'));
+  const before = { ...pill };
+  stateWord(pill);
+  assert.deepEqual(pill, before);
+});
+
+test('warningSentences is the sentence form of the warnings the UI knows', () => {
+  assert.equal(warningSentences(['ribbon_low']), 'Ribbon is running low.');
+  assert.equal(warningSentences(['media_low', 'ribbon_low']), 'Labels are running low. Ribbon is running low.');
+  assert.equal(warningSentences(['tray_missing', 'toString']), '');
+  assert.equal(warningSentences(undefined), '');
 });

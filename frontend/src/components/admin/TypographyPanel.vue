@@ -46,7 +46,6 @@ function reset() { Object.assign(props.model, { font_name:'Microsoft Sans Serif'
 </script>
 <template>
   <section class="type-panel" aria-label="Typography">
-    <header><strong>Typography</strong><button type="button" @click="reset" title="Reset font, sizes, alignment, stretch and vertical shifts">Reset</button></header>
     <label class="type-font">Font family<select name="typography_font_name" v-model="model.font_name"><option v-for="family in fontFamilies" :key="family">{{ family }}</option></select></label>
     <div class="type-row" role="group" aria-label="Font style">
       <label class="type-style">Style<select name="typography_font_style" v-model="model.font_style"><option v-for="style in fontStyles" :key="style">{{ style }}</option></select></label>
@@ -54,15 +53,21 @@ function reset() { Object.assign(props.model, { font_name:'Microsoft Sans Serif'
     </div>
     <div class="type-grid type-sizes">
       <label v-for="side in (['left_pt','right_pt'] as const)" :key="side">{{ side === 'left_pt' ? 'Left size · pt' : 'Right size · pt' }}
-        <div class="type-stepper"><button type="button" :aria-label="`Decrease ${side}`" @click="size(side, model[side] - .5)">−</button><input type="number" :name="`typography_${side}`" min="1" max="72" step="0.5" :aria-label="side === 'left_pt' ? 'Left font size' : 'Right font size'" :value="model[side]" @change="sizeInput(side, $event)" /><button type="button" :aria-label="`Increase ${side}`" @click="size(side, model[side] + .5)">+</button></div>
+        <div class="type-stepper"><button type="button" :aria-label="side === 'left_pt' ? 'Decrease left font size' : 'Decrease right font size'" @click="size(side, model[side] - .5)">−</button><input type="number" :name="`typography_${side}`" min="1" max="72" step="0.5" :aria-label="side === 'left_pt' ? 'Left font size' : 'Right font size'" :value="model[side]" @change="sizeInput(side, $event)" /><button type="button" :aria-label="side === 'left_pt' ? 'Increase left font size' : 'Increase right font size'" @click="size(side, model[side] + .5)">+</button></div>
       </label>
     </div>
-    <div class="type-row type-presets" aria-label="Font size presets"><span>Both labels</span><button v-for="pt in [5,6,7,8,10,12]" :key="pt" type="button" @click="model.left_pt = model.right_pt = pt">{{ pt }}</button></div>
+    <div class="type-row type-presets" role="group" aria-label="Font size presets"><span>Both labels</span><button v-for="pt in [5,6,7,8,10,12]" :key="pt" type="button" :aria-label="`${pt} pt on both labels`" @click="model.left_pt = model.right_pt = pt">{{ pt }}</button></div>
     <div class="type-grid">
-      <label class="type-link"><input type="checkbox" name="typography_auto_fit" v-model="model.auto_fit" /> Auto Fit</label>
+      <label class="type-link"><input type="checkbox" name="typography_auto_fit" v-model="model.auto_fit" /> Auto-fit</label>
       <label>Minimum size · pt<input type="number" name="typography_min_font_pt" :value="model.min_font_pt" @change="spacingInput('min_font_pt', $event)" min="1" :max="Math.min(model.left_pt, model.right_pt)" step="0.5" :disabled="!model.auto_fit" /></label>
     </div>
     <p v-if="model.auto_fit" class="type-help">Sizes above are maximums. Each label shrinks independently, down to the minimum. Text that still cannot fit is rejected.</p>
+    <div class="type-grid">
+      <label>Horizontal<select name="typography_h_align" v-model="model.h_align"><option value="LEFT">Left</option><option value="CENTER">Center</option><option value="RIGHT">Right</option></select></label>
+      <label>Vertical<select name="typography_v_align" v-model="model.v_align"><option value="TOP">Top</option><option value="CENTER">Middle</option><option value="BOTTOM">Bottom</option></select></label>
+    </div>
+    <label>Character width · {{ Math.round(model.scale_x * 100) }}%<input type="range" name="typography_scale_x" v-model.number="model.scale_x" min="1" max="1.5" step="0.01" aria-label="Character width" /></label>
+    <label class="type-link"><input type="checkbox" name="typography_mirror_legend" v-model="model.mirror_legend" /> Repeat text rotated 180° for wrap reading</label>
     <details class="type-spacing"><summary>Line & character spacing</summary>
       <div class="type-grid">
         <label>Character gap · px<input type="number" name="typography_letter_spacing_px" :value="model.letter_spacing_px" @change="spacingInput('letter_spacing_px', $event)" min="0" max="20" step="0.5" /></label>
@@ -70,43 +75,51 @@ function reset() { Object.assign(props.model, { font_name:'Microsoft Sans Serif'
       </div>
       <p class="type-help">300 dpi design pixels. Blank line gap keeps automatic spacing; 0 adds no gap between line boxes. Character gap adds space without stretching glyphs.</p>
     </details>
-    <div class="type-grid">
-      <label>Horizontal<select name="typography_h_align" v-model="model.h_align"><option value="LEFT">Left</option><option value="CENTER">Center</option><option value="RIGHT">Right</option></select></label>
-      <label>Vertical<select name="typography_v_align" v-model="model.v_align"><option value="TOP">Top</option><option value="CENTER">Middle</option><option value="BOTTOM">Bottom</option></select></label>
-    </div>
-    <label>Character width · {{ Math.round(model.scale_x * 100) }}%<input type="range" name="typography_scale_x" v-model.number="model.scale_x" min="1" max="1.5" step="0.01" aria-label="Character width" /></label>
     <details><summary>Position & spacing <select name="typography_units" v-model="units" aria-label="Position units" @click.stop><option value="mm">mm</option><option value="px">px @ 300 dpi</option></select></summary>
       <div class="type-grid"><label v-for="(key, i) in positionKeys" :key="key">{{ labels[i] }}<input type="number" :name="`typography_${key}`" :aria-label="`${labels[i]} in ${units}`" :step="step()" :value="display(key)" @change="position(key, $event)" /></label></div>
+      <p class="type-help">Insets shrink each text area from its edges; shifts move the text up or down inside it.</p>
     </details>
-    <label class="type-link"><input type="checkbox" name="typography_mirror_legend" v-model="model.mirror_legend" /> Repeat text rotated 180° for wrap reading</label>
+    <div class="type-foot"><button type="button" @click="reset" title="Back to Microsoft Sans Serif Regular 7 pt, centred, 100% width, no auto-fit, spacing or vertical shifts">Reset typography</button></div>
   </section>
 </template>
 <style scoped>
-.type-panel { display:grid; gap:10px; font-size:12px; color:var(--tds-ink-2); }
-header,.type-row,summary { display:flex; gap:6px; align-items:center; } header { justify-content:space-between; } header strong { font-size:14px; }
-.type-panel label { display:grid; gap:4px; font-size:11px; color:var(--tds-ink-3); }
-.type-panel select,.type-panel input[type=number] { width:100%; min-width:0; padding:6px 8px; border:1px solid var(--tds-edge-strong); border-radius:5px; background:var(--tds-surface); color:var(--tds-ink); font-size:12px; }
-.type-panel button { padding:5px 9px; border:1px solid var(--tds-edge-strong); border-radius:5px; background:var(--tds-surface); color:var(--tds-ink); cursor:pointer; font-size:12px; }
-.type-panel button[aria-pressed=true] { background:var(--tds-accent-soft-hover); border-color:var(--tds-accent); color:var(--tds-accent-ink); }
-.type-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; } .type-stepper { display:flex; gap:3px; } .type-stepper input { text-align:center; }
-.type-panel .type-link { display:flex; align-items:center; gap:5px; } .type-presets span { font-size:10px; margin-right:6px; } .type-presets button { padding:4px 7px; }
-summary { cursor:pointer; padding:8px 0; border-top:1px solid var(--tds-edge); } summary select { width:auto!important; margin-left:auto; }
-.type-panel :focus-visible { outline:2px solid var(--tds-accent); outline-offset:2px; } input[type=range] { width:100%; accent-color:var(--tds-accent); }
-.type-sizes { grid-template-columns: repeat(2, 120px); gap:16px; }
-.type-sizes .type-stepper { display:grid; grid-template-columns:26px minmax(0, 1fr) 26px; }
-.type-sizes .type-stepper button { padding:4px; }
-.type-sizes .type-stepper input { padding:4px; height:28px; appearance:textfield; -moz-appearance:textfield; }
+.type-panel { display:grid; gap:12px; font-size:13.5px; color:var(--tds-ink-2); }
+.type-row,summary { display:flex; gap:10px; align-items:center; }
+.type-row { align-items:flex-end; }
+.type-row .type-style { flex:1; min-width:0; }
+.type-panel label { display:grid; gap:5px; font-size:13px; font-weight:500; color:var(--tds-ink-2); min-width:0; }
+.type-panel select,.type-panel input[type=number] { width:100%; min-width:0; min-height:36px; padding:0 10px; border:1px solid var(--admin-field-edge); border-radius:var(--admin-radius-control, 8px); background:var(--tds-glass-sunken); color:var(--tds-ink); font:inherit; font-size:14px; font-weight:400; font-variant-numeric:tabular-nums; }
+.type-panel select:hover,.type-panel input[type=number]:hover { border-color:var(--admin-field-edge-hover); }
+.type-panel input:disabled { color:var(--tds-ink-3); background:var(--admin-press); }
+.type-panel button { min-height:36px; padding:0 11px; border:1px solid var(--admin-field-edge); border-radius:var(--admin-radius-control, 8px); background:var(--tds-glass); color:var(--tds-ink); cursor:pointer; font:inherit; font-size:14px; font-weight:500; }
+.type-panel button:hover { background-image:linear-gradient(var(--admin-hover) 0 0); border-color:var(--admin-field-edge-hover); }
+.type-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-items:end; } .type-stepper { display:flex; gap:4px; } .type-stepper input { text-align:center; }
+.type-panel .type-link { display:flex; align-items:center; gap:8px; min-height:36px; font-weight:400; color:var(--tds-ink); cursor:pointer; }
+.type-link input { width:18px; height:18px; flex:none; accent-color:var(--tds-accent-ink); }
+.type-presets { align-items:center; flex-wrap:wrap; justify-content:flex-start; gap:6px; } .type-presets span { font-size:13px; color:var(--tds-ink-3); margin-right:4px; } .type-presets button { min-width:36px; padding:0 8px; font-variant-numeric:tabular-nums; }
+details { border-top:1px solid var(--tds-glass-edge); }
+summary { cursor:pointer; padding:10px 0; font-size:13.5px; font-weight:500; color:var(--tds-ink-2); } summary:hover { color:var(--tds-ink); }
+summary::before { content:""; flex:none; width:7px; height:7px; margin:0 2px 0 3px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(-45deg); transition:transform .15s; }
+details[open] > summary::before { transform:rotate(45deg); }
+summary::-webkit-details-marker { display:none; }
+summary select { width:auto!important; margin-left:auto; }
+@media (prefers-reduced-motion: reduce) { summary::before { transition:none; } }
+details[open] { padding-bottom:4px; } details .type-help { margin-top:8px; }
+.type-panel :focus-visible { outline:2px solid var(--tds-accent); outline-offset:2px; } input[type=range] { width:100%; accent-color:var(--tds-accent-ink); }
+.type-sizes .type-stepper { display:grid; grid-template-columns:36px minmax(0, 1fr) 36px; }
+.type-sizes .type-stepper button { padding:0; font-size:16px; }
+.type-sizes .type-stepper input { padding:0 4px; appearance:textfield; -moz-appearance:textfield; }
 .type-sizes input::-webkit-inner-spin-button, .type-sizes input::-webkit-outer-spin-button { -webkit-appearance:none; margin:0; }
-.type-presets { flex-wrap:wrap; justify-content:flex-start; }
-@media(max-width:360px) { .type-sizes { grid-template-columns:repeat(2,minmax(0,120px)); gap:8px; } }
-.type-help { margin:0; font-size:10px; color:var(--tds-ink-3); line-height:1.5; }
+.type-help { margin:0; font-size:12.5px; font-weight:400; color:var(--tds-ink-3); line-height:1.45; }
+.type-foot { display:flex; justify-content:flex-end; padding-top:10px; border-top:1px solid var(--tds-glass-edge); }
+.type-foot button { color:var(--tds-ink-2); }
 @media (pointer: coarse), (max-width: 1100px) {
   .type-panel button, .type-panel select, .type-panel input[type=number] { min-height:44px; }
-  .type-sizes { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
   .type-sizes .type-stepper { grid-template-columns:44px minmax(0,1fr) 44px; }
   .type-presets button { min-width:44px; }
   .type-panel .type-link { min-height:44px; }
   .type-panel input[type=range] { min-height:44px; }
+  summary { min-height:44px; }
 }
 @media(max-width:480px) { .type-sizes { grid-template-columns:1fr; } }
 </style>

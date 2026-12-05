@@ -64,8 +64,12 @@ export interface PingResult {
   ok: boolean;
   ms: number | null;
   error: string;
-  /** The printer's own SNMP state; null when it reports none. */
-  device_status?: { state: string; checked_at?: string; warnings?: string[]; counter?: number | null } | null;
+  /** The printer's own SNMP state; null when it reports none. `GET /api/printers/{id}/ping`
+   * also says what is loaded (a Brother reports its roll); the TCP-only bulk check sends neither. */
+  device_status?: {
+    state: string; checked_at?: string; warnings?: string[]; counter?: number | null;
+    media_width_mm?: number | null; media_type?: string | null;
+  } | null;
 }
 
 export interface TestPrintResult {
@@ -209,9 +213,41 @@ export interface PrintPolicy {
 
 export interface PrintAllResult {
   ok: number;
-  errors: { item_id: number; error: string }[];
+  /** `uncertain`: the label may have printed (the row is now unconfirmed). Optional: older servers do not send it. */
+  errors: { item_id: number; error: string; uncertain?: boolean }[];
   log_ids: number[];
   printers?: { printer_name: string; sent: number; failed: number }[];
+}
+
+/** POST /api/cart/batch: `items` are only the rows this request queued. */
+export interface CartBatchResult {
+  added: number;
+  skipped: number;
+  items: CartItem[];
+}
+
+/** One row of GET /api/cart/recent: this station's own label prints, newest first. */
+export interface RecentPrint {
+  id: number;
+  /** UTC, ISO 8601 with its offset ("…+00:00"). */
+  ts: string;
+  /** ok = sent, error = not sent, uncertain = may have printed. */
+  status: "ok" | "error" | "uncertain";
+  /** Null for rows older than the column, or when that label no longer reads as printed: offer no "Print again" then. */
+  label_id: number | null;
+  discipline_id: number | null;
+  discipline_name: string | null;
+  /** The label's Trunk# / Leg # columns, given with label_id. */
+  trunk_no: string | null;
+  leg_no: string | null;
+  left_text: string;
+  right_text: string;
+  template_name: string;
+  printer_name: string;
+  project_name: string;
+  operator: string;
+  reason: string;
+  error: string;
 }
 
 export interface Reason {
@@ -262,6 +298,13 @@ export interface PrintLog {
   right_text: string;
   status: string;
   error: string;
+  /** Set on a print an integration asked for; empty otherwise. Optional: older servers do not send them. */
+  integration_id?: string;
+  external_project_id?: string;
+  print_purpose?: string;
+  /** The label and discipline printed; null for template prints and rows older than the columns. Optional: older servers do not send them. */
+  label_id?: number | null;
+  discipline_id?: number | null;
 }
 
 export interface ApiKey {
@@ -289,4 +332,132 @@ export interface PrinterUsage {
   disciplines: { id: number; name: string; hall: string; project: string; template: string }[];
   stations: { id: number; name: string; default: boolean; enabled: boolean }[];
   integrations: { integration: string; project: string; purpose: "cable_labels" | "qr_labels"; default: boolean }[];
+}
+
+/* ── GET /api/admin/overview — the admin landing page in one read ───────────
+ * Database only: whether a printer is online comes from the ping endpoints.
+ * Timestamps carry an explicit UTC offset. */
+
+/** How printing went inside one time window. Buckets match Print history:
+ *  sent = ok, errors = error, uncertain = uncertain + sending. */
+export interface AdminPrintWindow {
+  attempts: number;
+  sent: number;
+  errors: number;
+  uncertain: number;
+  /** API requests refused before they reached a printer. */
+  denied: number;
+}
+
+export interface AdminPrintDay {
+  /** A UTC calendar day, `YYYY-MM-DD`. */
+  day: string;
+  attempts: number;
+  sent: number;
+  /** errors + uncertain. */
+  failed: number;
+}
+
+/** One print-history row as the overview lists it. */
+export interface AdminPrintRow {
+  id: number;
+  ts: string;
+  /** ok | error | uncertain | sending | denied */
+  status: string;
+  error: string;
+  /** A name snapshot; empty on older API rows. */
+  printer_name: string;
+  station_id: number | null;
+  station_name: string;
+  project_id: number | null;
+  project_name: string;
+  operator: string;
+  label_kind: string;
+  template_name: string;
+  left_text: string;
+  right_text: string;
+}
+
+export interface AdminImportRow {
+  id: number;
+  filename: string;
+  uploaded_at: string;
+  rows: number;
+  skipped: number;
+  discipline_id: number;
+  discipline_name: string;
+  data_hall_name: string;
+  project_id: number;
+  project_name: string;
+}
+
+export type AdminAttentionKind =
+  | "print_failures_24h"
+  | "cart_uncertain"
+  | "cable_printer_without_template"
+  | "cable_printer_without_station"
+  | "discipline_without_template"
+  | "legs_missing_trunk_no"
+  | "trunk_discipline_without_template"
+  | "rfid_not_configured"
+  | "policy_unbound"
+  | "integration_without_enabled_key"
+  | "template_unused"
+  | "no_stations"
+  | "station_disabled"
+  | "policy_without_cable_default";
+
+/** The admin section where an attention entry is fixed. */
+export type AdminAttentionSection = "history" | "printers" | "projects" | "templates" | "stations" | "integrations";
+
+export interface AdminAttentionItem {
+  /** The entity's own id. A policy carries its integration's id; a group of
+   *  failed prints (per printer) has none. */
+  id: number | string | null;
+  name: string;
+  /** Where it lives ("Project › Hall"), or the latest error of a failure group. */
+  context: string;
+  /** A per-item number where the kind has one (legs, printers, prints). */
+  count: number | null;
+}
+
+export interface AdminAttention {
+  kind: AdminAttentionKind;
+  severity: "warn" | "info";
+  section: AdminAttentionSection;
+  /** Everything affected, not only the items listed. */
+  count: number;
+  /** At most 20. */
+  items: AdminAttentionItem[];
+}
+
+export interface AdminOverview {
+  generated_at: string;
+  projects: { total: number; halls: number; disciplines: number; require_rfid: number };
+  labels: { total: number };
+  templates: { total: number; unused: number };
+  printers: { total: number; cable: number; qr: number };
+  stations: { total: number; enabled: number; limited: number; login_required: boolean };
+  integrations: {
+    total: number;
+    policies: number;
+    scoped_keys: number;
+    scoped_keys_enabled: number;
+    legacy_keys: number;
+    legacy_keys_enabled: number;
+  };
+  prints: {
+    last_24h: AdminPrintWindow;
+    last_7d: AdminPrintWindow;
+    /** Seven entries, oldest first, zero-filled. */
+    by_day: AdminPrintDay[];
+    last_at: string | null;
+    /** Newest 8, any status. */
+    recent: AdminPrintRow[];
+    /** Newest 5 that did not succeed, within 7 days. */
+    recent_failures: AdminPrintRow[];
+  };
+  imports: { total: number; recent: AdminImportRow[] };
+  /** Warnings first, then notes. A kind with nothing affected is left out. */
+  attention: AdminAttention[];
 }

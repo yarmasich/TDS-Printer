@@ -425,7 +425,7 @@ settings that matches the printer names configured in the admin.
 ## 8. Notes
 
 - **A discipline needs a template.** If the discipline has no template assigned,
-  you get `400`. Assign one in the admin (Projects · Halls · Disciplines).
+  you get `400`. Assign one in the admin (Setup → Projects).
 - **Printer.** If a request carries a `printer_id` code it prints there
   ([§7](#7-printer-routing-per-workstation)). Otherwise API jobs print to the
   template's printer (the same one the web/operator flow uses).

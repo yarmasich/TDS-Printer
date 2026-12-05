@@ -7,6 +7,8 @@ a cable number).
 """
 from __future__ import annotations
 
+import re
+from time import monotonic
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -20,6 +22,7 @@ from ..models import DataHall, Discipline, Label, Project, Station
 from ..station_scope import project_scope, require_discipline, require_label
 from ..search import (
     MAX_PREFILTER_TERMS,
+    cable_numbers,
     cable_query_pattern,
     like_prefilter,
     parse_batch_query,
@@ -29,6 +32,17 @@ from ..search import (
 )
 
 router = APIRouter(prefix="/api/labels", tags=["labels"])
+
+# A runaway search is refused rather than left holding the one server process
+# that also prints. Far above a normal search: "1-200" over the 36,864 labels
+# of the dev copy's largest discipline now takes well under a second.
+SEARCH_BUDGET_S = 10.0
+BUDGET_CHECK_EVERY = 512  # candidate rows between two reads of the clock
+# A list or range of numbers is matched in one pass, which reads a whole scope
+# faster than SQLite evaluates more LIKE terms than this (dev copy: 16 terms
+# break even; "1.1-256" spent 4.5 s in SQL). Above it the scope is scanned.
+NUMBER_PREFILTER_TERMS = 16
+_EXACT_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 
 
 class SearchHit(BaseModel):
@@ -124,17 +138,21 @@ def search(
     session: Session = Depends(get_session),
     station: Optional[Station] = Depends(require_reader),
 ) -> SearchResponse:
+    deadline = monotonic() + SEARCH_BUDGET_S
     try:
         queries = parse_batch_query(q)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 
-    patterns = [(single, cable_query_pattern(single))
-                for ok, single in map(validate_query, queries) if ok]
-    if not patterns:
+    tokens = [single for ok, single in map(validate_query, queries) if ok]
+    if not tokens:
         return SearchResponse(query=q, expanded=queries, hits=[], total=0, offset=offset)
 
-    stmt = select(Label, Discipline, DataHall, Project).join(
+    # Matching reads only the text and the Trunk# / Leg # columns; full rows
+    # are built for the returned page alone.
+    stmt = select(Label.id, Label.left_text, Label.right_text, Label.trunk_no, Label.leg_no).select_from(
+        Label
+    ).join(
         Discipline, Label.discipline_id == Discipline.id
     ).join(
         DataHall, Discipline.data_hall_id == DataHall.id
@@ -156,51 +174,115 @@ def search(
 
     # Regex matching happens in Python, so keep the rows it never could match
     # out of the process entirely. The LIKE terms are a superset of the
-    # patterns, which still decide every hit below.
-    terms = list(dict.fromkeys(like_prefilter(single) for single, _ in patterns))
-    keys = [trunk_leg_key(single) for single, _ in patterns]
-    if len(terms) <= MAX_PREFILTER_TERMS:
+    # patterns, which still decide every hit below. The Trunk# / Leg # clauses
+    # keep rows only their columns name; every row in scope is still read,
+    # since a label's text may carry a number its columns do not.
+    terms = list(dict.fromkeys(like_prefilter(single) for single in tokens))
+    keys = [trunk_leg_key(single) for single in tokens]
+    numbers = len(tokens) > 1 and all(_EXACT_NUMBER.fullmatch(single) for single in tokens)
+    if len(terms) <= (min(MAX_PREFILTER_TERMS, NUMBER_PREFILTER_TERMS) if numbers else MAX_PREFILTER_TERMS):
         stmt = stmt.where(or_(*(
             column.ilike(term, escape="\\")
             for term in terms for column in (Label.left_text, Label.right_text)
         ), *structured_prefilter(keys)))
 
     candidates = session.exec(stmt.order_by(Label.id)).all()
+    _within_budget(deadline)
+    if numbers:
+        matches = _match_numbers(tokens, keys, candidates, deadline)
+    else:
+        matches = _match_patterns(tokens, keys, candidates, deadline)
 
-    # One row → one hit. We OR the matched_left/matched_right flags across
-    # all expanded query tokens so a batch like ``45.5-7`` collapses to a
-    # single hit per cable row that already contains several of the matches.
-    matches: dict[int, dict] = {}  # ordered by first appearance
+    total = len(matches)
+    hits = _page_hits(session, matches[offset:offset + limit])
+    return SearchResponse(query=q, expanded=queries, hits=hits, total=total,
+                          truncated=offset + len(hits) < total, offset=offset)
 
-    for (_, pat), key in zip(patterns, keys):
-        for label, disc, hall, proj in candidates:
-            existing = matches.get(label.id)
-            ml = existing["matched_left"] if existing else False
-            mr = existing["matched_right"] if existing else False
 
-            if not ml and label.left_text and pat.search(label.left_text):
+def _within_budget(deadline: float) -> None:
+    if monotonic() > deadline:
+        raise HTTPException(400, f"This search is too broad: it took over {SEARCH_BUDGET_S:g} s. "
+                                 "Choose a discipline or a shorter range.")
+
+
+def _match_patterns(tokens, keys, candidates, deadline) -> list[tuple[int, bool, bool]]:
+    """One pattern per query token: text, a whole trunk, one number.
+
+    One row → one hit. We OR the matched_left/matched_right flags across all
+    tokens, in first-appearance order: rows the first token finds, then rows
+    only a later one finds, each group in label id order.
+    """
+    patterns = [cable_query_pattern(single) for single in tokens]
+    matches: dict[int, list[bool]] = {}  # ordered by first appearance
+    seen = 0
+    for pat, key in zip(patterns, keys):
+        for label_id, left, right, trunk_no, leg_no in candidates:
+            if seen % BUDGET_CHECK_EVERY == 0:
+                _within_budget(deadline)
+            seen += 1
+            existing = matches.get(label_id)
+            ml = existing[0] if existing else False
+            mr = existing[1] if existing else False
+
+            if not ml and left and pat.search(left):
                 ml = True
-            if not mr and label.right_text and pat.search(label.right_text):
+            if not mr and right and pat.search(right):
                 mr = True
             # A column match names the whole row, both sides of the label.
-            if not (ml and mr) and _structured_hit(key, label):
+            if not (ml and mr) and structured_hit(key, trunk_no, leg_no):
                 ml = mr = True
 
             if not (ml or mr):
                 continue
             if existing:
-                existing["matched_left"] = ml
-                existing["matched_right"] = mr
+                existing[0], existing[1] = ml, mr
             else:
-                matches[label.id] = {
-                    "label": label, "disc": disc, "hall": hall, "proj": proj,
-                    "matched_left": ml, "matched_right": mr,
-                }
+                matches[label_id] = [ml, mr]
+    return [(label_id, ml, mr) for label_id, (ml, mr) in matches.items()]
 
-    total = len(matches)
-    hits = [_hit(**m) for m in list(matches.values())[offset:offset + limit]]
-    return SearchResponse(query=q, expanded=queries, hits=hits, total=total,
-                          truncated=offset + len(hits) < total, offset=offset)
+
+def _match_numbers(tokens, keys, candidates, deadline) -> list[tuple[int, bool, bool]]:
+    """Lists and ranges of exact numbers ("1-200", "45.5,6,7") in one pass.
+
+    Each row is read once: ``cable_numbers`` finds every cable number in a
+    side, the Trunk# / Leg # columns are a dictionary lookup. A row's place is
+    the first token that finds it, then its label id: the order and the
+    flags of one pattern per token, without one scan per token.
+    """
+    first_text: dict[str, int] = {}
+    first_columns: dict[tuple, int] = {}
+    for index, (single, key) in enumerate(zip(tokens, keys)):
+        first_text.setdefault(single, index)
+        first_columns.setdefault(key, index)
+    found: list[tuple[int, int, bool, bool]] = []
+    for n, (label_id, left, right, trunk_no, leg_no) in enumerate(candidates):
+        if n % BUDGET_CHECK_EVERY == 0:
+            _within_budget(deadline)
+        left_at = min((first_text[m] for m in cable_numbers(left) if m in first_text), default=None) if left else None
+        right_at = min((first_text[m] for m in cable_numbers(right) if m in first_text), default=None) if right else None
+        column_at = first_columns.get((trunk_no, leg_no)) if trunk_no is not None else None
+        places = [at for at in (left_at, right_at, column_at) if at is not None]
+        if places:
+            found.append((min(places), label_id, left_at is not None or column_at is not None,
+                          right_at is not None or column_at is not None))
+    found.sort(key=lambda row: row[0])  # stable: label id order within a place
+    return [(label_id, ml, mr) for _, label_id, ml, mr in found]
+
+
+def _page_hits(session: Session, page: list[tuple[int, bool, bool]]) -> List[SearchHit]:
+    if not page:
+        return []
+    rows = session.exec(
+        select(Label, Discipline, DataHall, Project)
+        .join(Discipline, Label.discipline_id == Discipline.id)
+        .join(DataHall, Discipline.data_hall_id == DataHall.id)
+        .join(Project, DataHall.project_id == Project.id)
+        .where(Label.id.in_([label_id for label_id, _, _ in page]))
+    ).all()
+    full = {label.id: (label, disc, hall, proj) for label, disc, hall, proj in rows}
+    # A label deleted since the scan is left out rather than failing the page.
+    return [_hit(*full[label_id], matched_left=ml, matched_right=mr)
+            for label_id, ml, mr in page if label_id in full]
 
 
 def _hit(
@@ -222,10 +304,6 @@ def _hit(
         trunk_no=label.trunk_no,
         leg_no=label.leg_no,
     )
-
-
-def _structured_hit(key, label: Label) -> bool:
-    return structured_hit(key, label.trunk_no, label.leg_no)
 
 
 def structured_prefilter(keys) -> list:

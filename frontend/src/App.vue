@@ -1,124 +1,199 @@
 <script setup lang="ts">
-import { computed } from "vue";
+// The glass skin for every route: Print, Kiosk and both sign-in pages wear it
+// too now, so it ships with the entry stylesheet instead of the admin's chunk
+// (pages/Admin.vue still imports it; Vite keeps one copy). Imported before
+// any component, so the shell's and the pages' own styles come after it.
+import "@/admin.css";
+import { computed, ref, watch } from "vue";
 import { RouterLink, RouterView, useRoute, useRouter } from "vue-router";
 import Toast from "primevue/toast";
 import ConfirmDialog from "primevue/confirmdialog";
-import Button from "primevue/button";
-import ThemeToggle from "@/components/ThemeToggle.vue";
-import { useStationAuth } from "@/stores/stationAuth";
+import BrandMark from "@/components/BrandMark.vue";
+import OperatorBar from "@/components/operator/OperatorBar.vue";
+import { useOperatorBar } from "@/composables/useOperatorBar";
+import { barShown, routeClasses } from "@/data/operatorShell";
 import { useAuth } from "@/stores/auth";
 import { useTheme } from "@/stores/theme";
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuth();
-const stationAuth = useStationAuth();
 auth.load();
 useTheme().load();
 
-const isKiosk = computed(() => Boolean(route.meta.kiosk));
-const isAdminArea = computed(
-  () => route.meta.requiresAdmin || route.name === "admin-login",
+/**
+ * `tds-admin` (the skin) is on <html> for every route, from index.html and
+ * public/boot.js. The admin has its own shell (rail, top bar), so on that one
+ * route this component renders no operator frame.
+ *
+ * The app mounts before the router has resolved the first route, and until it
+ * has, `route` matches nothing. Until then the address decides: /admin with
+ * an admin session is the shell (without one the router sends it to the
+ * sign-in page).
+ */
+const opensOnAdmin = auth.isAuthenticated && /^\/admin\/?$/.test(window.location.pathname);
+const isAdminShell = computed(() => (route.matched.length ? route.name === "admin" : opensOnAdmin));
+
+/**
+ * `tds-operator` (operator sizes: Print, Kiosk, both sign-in pages) and
+ * `tds-kiosk` follow the route. boot.js set them for the first page from its
+ * address, before first paint; nothing changes them until a route matches.
+ */
+watch(
+  () => (route.matched.length ? String(route.name ?? "") : null),
+  (name) => {
+    if (name === null) return;
+    const classes = routeClasses(name);
+    const root = document.documentElement.classList;
+    root.toggle("tds-operator", classes.operator);
+    root.toggle("tds-kiosk", classes.kiosk);
+  },
+  { immediate: true, flush: "sync" },
 );
 
-function logoutAdmin() {
-  auth.logout();
-  router.push("/admin/login");
-}
+/** Print and Kiosk stand in the operator frame: the bar, then the page. */
+const isPage = computed(() => route.name === "print" || route.name === "kiosk");
+const isKiosk = computed(() => route.name === "kiosk");
+const bar = useOperatorBar();
+const showBar = computed(() => barShown(route.name, { registered: bar.value.registered, hidden: bar.value.hidden }));
+
+const routerReady = ref(false);
+void router.isReady().then(() => (routerReady.value = true));
+/** An address no route answers: say so, with the ways in (the old header was the only navigation there). */
+const notFound = computed(() => routerReady.value && !route.matched.length && !isAdminShell.value);
 </script>
 
 <template>
-  <div class="min-h-full" :class="{ 'kiosk-app': isKiosk }">
-    <header
-      v-if="!isKiosk"
-      class="bg-gradient-to-r from-slate-900 to-indigo-900 text-white shadow-lg"
-    >
-      <div class="app-navigation app-shell py-4 flex items-center gap-6">
-        <h1 class="text-2xl font-bold tracking-tight">TDS Printer</h1>
-        <nav class="flex gap-2 flex-wrap">
-          <RouterLink
-            to="/"
-            class="px-4 py-2 rounded-lg text-sm font-semibold transition"
-            active-class="bg-white/20"
-            exact-active-class="bg-white/20"
-          >
-            Print
-          </RouterLink>
-          <RouterLink
-            to="/kiosk"
-            class="px-4 py-2 rounded-lg text-sm font-semibold transition"
-            active-class="bg-white/20"
-          >
-            Kiosk
-          </RouterLink>
-          <RouterLink
-            v-if="auth.isAuthenticated"
-            to="/admin"
-            class="px-4 py-2 rounded-lg text-sm font-semibold transition"
-            active-class="bg-white/20"
-          >
-            Admin
-          </RouterLink>
-          <RouterLink
-            v-else
-            to="/admin/login"
-            class="px-4 py-2 rounded-lg text-sm font-semibold transition"
-            active-class="bg-white/20"
-          >
-            Admin login
-          </RouterLink>
-          <Button
-            v-if="auth.isAuthenticated && isAdminArea"
-            label="Sign out"
-            icon="pi pi-sign-out"
-            severity="secondary"
-            text
-            class="!text-white hover:!bg-white/10"
-            @click="logoutAdmin"
-          />
-          <ThemeToggle />
-        </nav>
-        <div v-if="stationAuth.station && !isAdminArea" class="station-badge flex items-center gap-3 flex-wrap text-sm">
-          <span><b>{{ stationAuth.station.display_name }}</b> · {{ stationAuth.station.allowed_printers.length }} allowed printers</span>
-          <Button label="Station sign out" icon="pi pi-sign-out" severity="secondary" text class="!text-white" @click="stationAuth.logout(); router.replace('/login')" />
+  <!-- The admin shell brings its own <main>, around the section only. -->
+  <div v-if="isAdminShell" class="admin-root">
+    <RouterView />
+  </div>
+  <!-- Everything else stands on the admin's backdrop: a viewport-fixed glow
+       layer, so this element must never get a transform, filter or contain. -->
+  <div v-else class="op-shell admin-backdrop">
+    <div v-if="isPage" class="op-frame">
+      <OperatorBar v-if="showBar" :kiosk="isKiosk" />
+      <main id="op-content" class="op-page">
+        <RouterView />
+      </main>
+    </div>
+    <!-- The sign-in pages: their own shell (LoginShell), no bar. -->
+    <RouterView v-else-if="route.matched.length" />
+    <main v-else-if="notFound" class="op-missing">
+      <div class="op-missing__card">
+        <BrandMark :size="44" />
+        <h1 class="op-missing__title">Nothing here</h1>
+        <p class="op-missing__text">No page lives at this address.</p>
+        <div class="op-missing__links">
+          <RouterLink to="/" class="op-missing__link op-missing__link--primary">Open Print</RouterLink>
+          <RouterLink to="/admin" class="op-missing__link">Open Admin</RouterLink>
         </div>
       </div>
-    </header>
-
-    <main :class="isKiosk ? 'kiosk-main' : 'app-shell py-6'">
-      <RouterView />
     </main>
-
-    <Toast :position="isKiosk ? 'top-center' : 'bottom-right'" />
-    <ConfirmDialog class="tds-confirm-dialog" />
   </div>
+
+  <!-- One fixed corner on every route: moving it after mount is what left a
+       dead strip on the kiosk. Operator pages do not toast; the admin does. -->
+  <Toast position="bottom-right" />
+  <ConfirmDialog class="tds-confirm-dialog" />
 </template>
 
 <style>
-.station-badge { margin-left: auto; }
-.app-navigation { flex-wrap: wrap; }
-.app-shell {
-  width: 100%;
-  min-width: 0;
-  padding-inline: clamp(16px, 2vw, 40px);
+/* Kept from the old app shell, whose global `main:not(.kiosk-main)` rule
+   gave every <main> this padding below 600px: the admin's content region
+   was laid out with it. Now it is the admin's alone. */
+@media (max-width: 600px) {
+  .admin-root main {
+    padding: 16px 12px;
+  }
+}
+</style>
+
+<style scoped>
+.op-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  color: var(--tds-ink);
 }
 
-.kiosk-app {
+/* The bar and the page as one column. On a very wide window it stops at
+   --op-page-max (as the admin's bar and page do) and stands in the middle;
+   the backdrop is a fixed layer and still fills the window. The page never
+   scrolls: the bar and the panes are rows of this 100dvh column and lists
+   scroll inside their own panels. */
+.op-frame {
+  display: flex;
+  flex-direction: column;
+  gap: var(--op-gutter, 0px);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--op-page-max, 1840px) + 2 * var(--op-gutter, 0px));
+  height: 100vh;
   height: 100dvh;
-  overflow: visible;
+  margin-inline: auto;
+  padding: var(--op-gutter, 0px);
 }
-.kiosk-main {
-  height: 100%;
-  padding: 0;
-  max-width: none;
-  overflow: auto;
-  -webkit-overflow-scrolling: touch;
+/* The page's root fills this: `flex: 1 1 auto; min-height: 0` (or height 100%). */
+.op-page {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
-@media (max-width: 1100px), (pointer: coarse) {
-  .app-navigation nav a { min-height: 44px; display: inline-flex; align-items: center; }
+
+.op-missing {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 16px;
 }
-@media (max-width: 600px) {
-  .app-navigation { flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
-  main:not(.kiosk-main) { padding: 16px 12px; }
+.op-missing__card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  width: min(100%, 26rem);
+  padding: 28px 24px 24px;
+  border: 1px solid var(--tds-glass-edge);
+  border-radius: 22px;
+  background: var(--tds-glass-strong);
+  box-shadow: inset 0 1px 0 var(--tds-glass-shine), var(--tds-glass-shadow);
+  text-align: center;
+}
+.op-missing__title {
+  margin: 6px 0 0;
+  font: 600 26px/1.15 var(--admin-font-display);
+}
+.op-missing__text {
+  margin: 0 0 8px;
+  color: var(--tds-ink-2);
+}
+.op-missing__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.op-missing__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 1px solid var(--admin-field-edge);
+  border-radius: 11px;
+  color: var(--tds-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.op-missing__link--primary {
+  border-color: transparent;
+  background: var(--p-primary-color);
+  color: var(--p-primary-contrast-color);
+}
+.op-missing__link:focus-visible {
+  outline: 2px solid var(--tds-accent);
+  outline-offset: 2px;
 }
 </style>

@@ -15,11 +15,14 @@ MAX_QUERY_LENGTH = 20000
 MAX_PREFILTER_TERMS = 256
 
 
+# Bare # is supported only at the start of a field/line. Allowing any #
+# also matches LU#8 (or LU #8) on labels whose cable is e.g. CBL#50.1.
+CABLE_MARKER = r"(?:(?<!\w)(?:CBL|CAT6|LC|MPO)\s*|(?:^|[|\n])\s*)#\s*\|?\s*"
+
+
 def cable_query_pattern(query: str) -> re.Pattern:
     query = query.strip()
-    # Bare # is supported only at the start of a field/line. Allowing any #
-    # also matches LU#8 (or LU #8) on labels whose cable is e.g. CBL#50.1.
-    marker = r"(?:(?<!\w)(?:CBL|CAT6|LC|MPO)\s*|(?:^|[|\n])\s*)#\s*\|?\s*"
+    marker = CABLE_MARKER
 
     # Whole-group query: ``20.`` or ``20.*`` → the trunk ``#20`` *and* every
     # breakout ``#20.1`` … ``#20.18``. Use this when you want "all cables 20",
@@ -43,6 +46,23 @@ def cable_query_pattern(query: str) -> re.Pattern:
         rf"{marker}{re.escape(query)}(?![\w.-])",
         re.I,
     )
+
+
+# Every exact cable number after a marker, as ``cable_query_pattern`` would
+# match it: the whole number, ended before a field separator (#8, not #8.1).
+_CABLE_NUMBER = re.compile(rf"{CABLE_MARKER}(\d+(?:\.\d+)?)(?![\w.-])", re.I)
+
+
+def cable_numbers(text: str) -> set[str]:
+    """The exact cable numbers in ``text``, in one pass.
+
+    ``n in cable_numbers(text)`` exactly when ``cable_query_pattern(n)``
+    finds ``text``, for any number ``n`` such as "7" or "7.12": a number
+    match ends where no further digit, dot or letter follows, so one marker
+    holds one number and a list or range is answered by one scan per row
+    instead of one per number.
+    """
+    return {match.group(1) for match in _CABLE_NUMBER.finditer(text)}
 
 
 # ``re.I`` folds these onto characters SQLite's ASCII-only lower() leaves
