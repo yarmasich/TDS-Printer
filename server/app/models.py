@@ -79,6 +79,12 @@ class StationPrinter(SQLModel, table=True):
     printer_id: int = Field(foreign_key="printer.id", primary_key=True, index=True)
 
 
+class StationProject(SQLModel, table=True):
+    """Projects a station may work on. No rows: every project."""
+    station_id: int = Field(foreign_key="station.id", primary_key=True, ondelete="CASCADE")
+    project_id: int = Field(foreign_key="project.id", primary_key=True, index=True)
+
+
 class Template(SQLModel, table=True):
     """Reusable print config — references a printer; configures bitmap rendering.
 

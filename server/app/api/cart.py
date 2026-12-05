@@ -22,6 +22,7 @@ from ..auth_station import OperatorCredentials, resolve_operator, cart_sid, stat
 from ..db import get_session
 from ..models import CartItem, DataHall, Discipline, Label, PrintLog, Printer, Project, Template
 from ..station_routing import allowed_printers, select_printer
+from ..station_scope import label_in_scope, project_scope, require_label
 from ..printer import PrintError, render_and_send
 from .. import printer_device_status, rfid, trunks
 from ..trunks import TrunkMode
@@ -123,10 +124,12 @@ def list_cart(sid: str = Query(...), db: Session = Depends(get_session), credent
 
 @router.post("", response_model=CartItemDTO)
 def add_to_cart(req: AddRequest, db: Session = Depends(get_session), credentials: OperatorCredentials = None) -> CartItemDTO:
-    sid = cart_sid(req.sid, resolve_operator(db, credentials))
+    station = resolve_operator(db, credentials)
+    sid = cart_sid(req.sid, station)
     label = db.get(Label, req.label_id)
     if not label:
         raise HTTPException(404, "Label not found")
+    require_label(db, station, label)
     try:
         wanted = trunks.labels_for(db, label, req.trunk)
     except trunks.TrunkLookupError as exc:
@@ -256,6 +259,8 @@ def print_all(req: PrintAllRequest, db: Session = Depends(get_session), credenti
 
     ids = list(db.exec(select(CartItem.id).where(CartItem.claim_token == token)
                        .order_by(CartItem.added_at, CartItem.id)).all())
+    scope = project_scope(db, station)
+    out_of_scope: set[int] = set()
     # Validate the projects of the actual claimed rows, before any physical send.
     try:
         projects = {}
@@ -270,6 +275,12 @@ def print_all(req: PrintAllRequest, db: Session = Depends(get_session), credenti
             # An unresolved row is rejected per item below. It carries no project,
             # so it can neither relax nor satisfy the policy of the resolved ones.
             projects[item_id] = rfid.label_project(db, label)
+            if label is not None and not label_in_scope(db, scope, label):
+                # Queued before the station was limited. Its project neither
+                # counts for RFID nor reaches a printer.
+                out_of_scope.add(item_id)
+                projects[item_id] = None
+                label = None  # no template, no printer: refused per item below
             discipline = db.get(Discipline, label.discipline_id) if label else None
             template_id = discipline.template_id if discipline else None
             if template_id and template_id not in templates:
@@ -324,6 +335,8 @@ def print_all(req: PrintAllRequest, db: Session = Depends(get_session), credenti
             error, uncertain = None, False
             try:
                 label = db.get(Label, item.label_id) if item.label_id else None
+                if item_id in out_of_scope:
+                    raise PrintError("This label's project is not available on this station; remove the row from the cart.")
                 if not label or projects[item_id] is None:
                     # Without a project the RFID policy of this row is unknowable,
                     # so it is refused here rather than sent on an unchecked policy.

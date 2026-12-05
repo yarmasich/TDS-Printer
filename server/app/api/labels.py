@@ -16,7 +16,8 @@ from sqlmodel import Session, func, select
 
 from ..auth_station import OperatorCredentials, require_reader, resolve_operator
 from ..db import get_session
-from ..models import DataHall, Discipline, Label, Project
+from ..models import DataHall, Discipline, Label, Project, Station
+from ..station_scope import project_scope, require_discipline, require_label
 from ..search import (
     MAX_PREFILTER_TERMS,
     cable_query_pattern,
@@ -61,17 +62,22 @@ class BundleDTO(BaseModel):
     count: int
 
 
-@router.get("/count", dependencies=[Depends(require_reader)])
-def count(session: Session = Depends(get_session)) -> dict:
-    n = session.exec(select(func.count()).select_from(Label)).one()
-    return {"labels": n}
+@router.get("/count")
+def count(session: Session = Depends(get_session), station: Optional[Station] = Depends(require_reader)) -> dict:
+    stmt = select(func.count()).select_from(Label)
+    if (scope := project_scope(session, station)) is not None:
+        stmt = stmt.join(Discipline, Label.discipline_id == Discipline.id).join(
+            DataHall, Discipline.data_hall_id == DataHall.id).where(DataHall.project_id.in_(scope))
+    return {"labels": session.exec(stmt).one()}
 
 
-@router.get("/bundles", response_model=List[BundleDTO], dependencies=[Depends(require_reader)])
+@router.get("/bundles", response_model=List[BundleDTO])
 def bundles(
-    discipline_id: int, session: Session = Depends(get_session)
+    discipline_id: int, session: Session = Depends(get_session),
+    station: Optional[Station] = Depends(require_reader),
 ) -> List[BundleDTO]:
     """Distinct bundles (with label counts) in a discipline — for the picker."""
+    require_discipline(session, station, discipline_id)
     rows = session.exec(
         select(Label.bundle, func.count())
         .where(Label.discipline_id == discipline_id, Label.bundle.is_not(None))
@@ -83,12 +89,14 @@ def bundles(
     return out
 
 
-@router.get("/by-bundle", response_model=SearchResponse, dependencies=[Depends(require_reader)])
+@router.get("/by-bundle", response_model=SearchResponse)
 def by_bundle(
-    discipline_id: int, bundle: str, session: Session = Depends(get_session)
+    discipline_id: int, bundle: str, session: Session = Depends(get_session),
+    station: Optional[Station] = Depends(require_reader),
 ) -> SearchResponse:
     """Every label of one bundle, in sheet order — same shape as /search so the
     Print page can reuse its results list."""
+    require_discipline(session, station, discipline_id)
     stmt = (
         select(Label, Discipline, DataHall, Project)
         .join(Discipline, Label.discipline_id == Discipline.id)
@@ -105,7 +113,7 @@ def by_bundle(
     return SearchResponse(query=f"BUNDLE #{bundle}", expanded=[], hits=hits, total=len(hits))
 
 
-@router.get("/search", response_model=SearchResponse, dependencies=[Depends(require_reader)])
+@router.get("/search", response_model=SearchResponse)
 def search(
     q: str = Query(..., description="cable id, text, range '45.5-7' or list '45.5,6,7'"),
     project_id: Optional[int] = None,
@@ -114,6 +122,7 @@ def search(
     limit: int = Query(500, ge=1, le=5000),
     offset: int = Query(0, ge=0),
     session: Session = Depends(get_session),
+    station: Optional[Station] = Depends(require_reader),
 ) -> SearchResponse:
     try:
         queries = parse_batch_query(q)
@@ -142,6 +151,8 @@ def search(
         stmt = stmt.where(DataHall.id == data_hall_id)
     if project_id is not None:
         stmt = stmt.where(Project.id == project_id)
+    if (scope := project_scope(session, station)) is not None:
+        stmt = stmt.where(Project.id.in_(scope))
 
     # Regex matching happens in Python, so keep the rows it never could match
     # out of the process entirely. The LIKE terms are a superset of the
@@ -250,6 +261,7 @@ def label_preview(label_id: int, printer_id: int | None = None, session: Session
     label = session.get(Label, label_id)
     if not label:
         raise HTTPException(404, 'Label not found')
+    require_label(session, station, label)
     discipline = session.get(Discipline, label.discipline_id)
     template = session.get(Template, discipline.template_id) if discipline and discipline.template_id else None
     if not template:

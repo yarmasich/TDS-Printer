@@ -12,6 +12,7 @@ from ..auth_station import resolve_operator, station_audit
 from ..db import get_session
 from ..models import Discipline, Label, PrintLog, Printer, Template
 from ..station_routing import allowed_printers, select_printer
+from ..station_scope import require_label
 from ..printer import PrintError, render_and_send, render_label_png
 from ..schemas import TemplateInput
 from ..calibration import render_preview_png
@@ -170,6 +171,7 @@ def submit_print(req: PrintRequest, session: Session = Depends(get_session),
         label = session.get(Label, req.label_id)
         if not label:
             raise HTTPException(404, "Label not found")
+        require_label(session, station, label)
         disc = session.get(Discipline, label.discipline_id)
         if not disc or not disc.template_id:
             raise HTTPException(

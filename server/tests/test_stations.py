@@ -50,7 +50,7 @@ def login(client, username='first', password='password123'):
 
 def test_login_scope_and_password_privacy(client, db):
     created = create(client)
-    assert set(created) == {'id', 'username', 'display_name', 'allowed_printers', 'enabled', 'default_printer_id'}
+    assert set(created) == {'id', 'username', 'display_name', 'allowed_printers', 'enabled', 'default_printer_id', 'projects'}
     headers = login(client)
     assert client.get('/api/station-auth/me', headers=headers).json() == created
     assert client.get('/api/stations', headers=headers).status_code == 401
