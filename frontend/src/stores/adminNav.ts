@@ -40,7 +40,7 @@ export const useAdminNav = defineStore("adminNav", () => {
   const pending = ref<AdminTarget | null>(null);
   /** Deliberately not reactive state: a function has no business in devtools. */
   let handler: AdminNavigateHandler | null = null;
-  let settle: AdminSettleHandler | null = null;
+  let addressSettler: AdminSettleHandler | null = null;
 
   /** `#key/id?params` for a real `<a href>`; relative, so it also opens in a new tab. */
   function href(target: AdminTarget): string {
@@ -92,9 +92,23 @@ export const useAdminNav = defineStore("adminNav", () => {
     if (target.action === "create") {
       const place: AdminTarget = { section };
       current.value = place;
-      settle?.(place);
+      addressSettler?.(place);
     }
     return target;
+  }
+
+  /**
+   * The section on screen makes the address say what it shows (a choice the
+   * admin made on the page, e.g. `#printers?group=project`), so a reload or a
+   * copied link shows the same. The address is rewritten in place: no
+   * navigation, no history entry, nothing pending. Ignored for any section
+   * but the current one.
+   */
+  function settle(place: AdminTarget): void {
+    const canonical = parseAdminHash(formatAdminHash(place));
+    if (canonical.section !== current.value.section) return;
+    current.value = canonical;
+    addressSettler?.(canonical);
   }
 
   /**
@@ -104,14 +118,14 @@ export const useAdminNav = defineStore("adminNav", () => {
    */
   function register(next: AdminNavigateHandler, settleAddress?: AdminSettleHandler): () => void {
     handler = next;
-    settle = settleAddress ?? null;
+    addressSettler = settleAddress ?? null;
     return () => {
       if (handler !== next) return; // a newer shell has already taken over
       handler = null;
-      settle = null;
+      addressSettler = null;
       pending.value = null;
     };
   }
 
-  return { current, pending, go, take, href, register };
+  return { current, pending, go, take, settle, href, register };
 });

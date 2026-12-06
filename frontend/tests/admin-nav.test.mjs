@@ -219,6 +219,30 @@ test('a create command for the section already on screen adds no entry', () => {
   );
 });
 
+test('the section on screen asked for again keeps the address it writes for itself, with no copy entry', () => {
+  // Grouped Printers writes `?group=project` into its address. The rail's "Printers" asks for the bare
+  // section; the page goes on showing the groups and writes the parameter straight back, so a new entry
+  // would copy the one before it and the next Back would seem to do nothing.
+  assert.equal(navigationAddsHistoryEntry({section: 'printers', params: {group: 'project'}}, 'printers', {section: 'printers'}), false);
+  // From another section it is a section change, which Back must undo.
+  assert.equal(navigationAddsHistoryEntry({section: 'templates'}, 'templates', {section: 'printers'}), true);
+  // A parameter the section does not write back stays a place of its own, as before.
+  assert.equal(
+    navigationAddsHistoryEntry({section: 'printers', params: {filter: 'qr', group: 'project'}}, 'printers', {section: 'printers'}), true,
+  );
+  assert.equal(navigationAddsHistoryEntry({section: 'history', params: {status: 'error'}}, 'history', {section: 'history'}), true);
+  // A link to one printer is a place; leaving it for the list is a step Back undoes.
+  assert.equal(navigationAddsHistoryEntry({section: 'printers', id: 7, params: {group: 'project'}}, 'printers', {section: 'printers'}), true);
+  // A request (an id, a create, parameters) is a navigation of its own.
+  assert.equal(
+    navigationAddsHistoryEntry({section: 'printers', params: {group: 'project'}}, 'printers', {section: 'printers', id: 7}), true,
+  );
+  assert.equal(
+    navigationAddsHistoryEntry({section: 'printers', params: {group: 'project'}}, 'printers', {section: 'printers', params: {filter: 'qr'}}),
+    true,
+  );
+});
+
 test('leaving the kit gallery always writes the section into the address', () => {
   assert.equal(navigationAddsHistoryEntry(null, null, {section: 'overview'}), true);
   assert.equal(navigationAddsHistoryEntry(null, null, {section: 'printers', action: 'create'}), true);
@@ -321,6 +345,24 @@ test('a link to one entity stays in the address after it is taken', async () => 
   nav.take('history');
   assert.deepEqual(settled, []);
   assert.deepEqual(nav.current, {section: 'history', params: {status: 'error'}});
+});
+
+test('a section on screen can make the address say what it shows, in place', async () => {
+  const nav = freshNav();
+  const settled = [];
+  const shellCalls = [];
+  nav.register(async target => { shellCalls.push(target); return true; }, place => settled.push(place));
+  await nav.go({section: 'printers', id: 7});
+  nav.take('printers');
+  nav.settle({section: 'printers', id: 7, params: {group: 'project'}});
+  assert.deepEqual(settled, [{section: 'printers', id: 7, params: {group: 'project'}}]);
+  assert.deepEqual(nav.current, {section: 'printers', id: 7, params: {group: 'project'}});
+  assert.equal(nav.pending, null, 'nothing to act on: the page already shows it');
+  assert.equal(shellCalls.length, 1, 'no navigation');
+  // Only the section on screen speaks for the address.
+  nav.settle({section: 'templates', params: {filter: 'used'}});
+  assert.equal(settled.length, 1);
+  assert.deepEqual(nav.current, {section: 'printers', id: 7, params: {group: 'project'}});
 });
 
 test('unregistering the shell drops its handler and any target it left behind', async () => {
