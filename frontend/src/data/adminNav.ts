@@ -215,5 +215,30 @@ export function navigationAddsHistoryEntry(
   // entry would only copy the one before it and the next Back would seem to
   // do nothing. (From another section the entry is for the section change.)
   if (next.action === 'create' && next.section === shown) return false;
+  // The section on screen asked for again with nothing for it to do (the
+  // rail, the palette) while its address only says how the section shows
+  // itself (`#printers?group=project`): the section goes on showing that and
+  // writes it straight back, so a new entry would copy the one before it and
+  // the next Back would seem to do nothing.
+  if (next.section === shown && isBareTarget(next) && addressKeptBySection(address, shown)) return false;
   return true;
+}
+
+/**
+ * Parameters a section writes into its own address to say how it shows
+ * itself, so a reload or a copied link shows the same (`#printers?group=project`).
+ */
+const SELF_WRITTEN_PARAMS: Partial<Record<AdminSectionKey, readonly string[]>> = {
+  printers: ['group'],
+};
+
+function isBareTarget(target: AdminTarget): boolean {
+  return target.id === undefined && target.action === undefined && paramEntries(target).length === 0;
+}
+
+/** The address is `section` with nothing in it but what the section writes there itself. */
+function addressKeptBySection(address: AdminTarget, section: AdminSectionKey): boolean {
+  const own = SELF_WRITTEN_PARAMS[section] ?? [];
+  return address.section === section && address.id === undefined && address.action === undefined
+    && paramEntries(address).every(([name]) => own.includes(name));
 }

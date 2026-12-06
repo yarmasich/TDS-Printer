@@ -8,6 +8,13 @@
  * A row's name is a disclosure button: it opens the printer's details
  * (PrinterDetails) under the row. What a row says is decided in
  * data/printerList.ts; this file draws it and reports what was pressed.
+ *
+ * The rows come in sections (data/printerProjectGroups.ts). Flat, there is
+ * one, without a header: the table as it always was. Grouped by project, each
+ * section is a group named by its header and holds a table of its own; the
+ * columns still line up across them (one grid, subgrids inside) and are named
+ * once at the top. A printer in two projects is drawn in both, and its
+ * details open in one of them.
  */
 import { useId, useTemplateRef } from "vue";
 import Button from "primevue/button";
@@ -17,13 +24,17 @@ import RowMenu from "@/components/admin/ui/RowMenu.vue";
 import StatusChip from "@/components/admin/ui/StatusChip.vue";
 import StatusLed from "@/components/admin/ui/StatusLed.vue";
 import { printerAddress, type PrinterRow } from "@/data/printerList";
+import { alsoInText, type PrinterSection } from "@/data/printerProjectGroups";
 import { keepPhrases } from "@/data/printerStatus";
 import PrinterDetails from "./PrinterDetails.vue";
 
 const props = defineProps<{
-  rows: PrinterRow[];
-  /** Ids of the printers whose details are open. */
-  expanded: ReadonlySet<number>;
+  /** The rows, in sections; one section without a header when the list is not grouped. */
+  sections: PrinterSection[];
+  /** The sections have headers. */
+  grouped: boolean;
+  /** For each section (by key), the ids of the printers whose details it shows. */
+  open: ReadonlyMap<string, ReadonlySet<number>>;
   /** Printer status by id, as the store holds it. */
   pings: Readonly<Record<number, PingResult | null | undefined>>;
   usageState: "loading" | "ready" | "failed";
@@ -37,7 +48,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  toggle: [id: number];
+  /** The details of printer `id` were asked for, or closed, in section `section`. */
+  toggle: [id: number, section: string];
   test: [row: PrinterRow];
   qr: [row: PrinterRow];
   edit: [row: PrinterRow];
@@ -47,200 +59,242 @@ const emit = defineEmits<{
 
 const uid = useId();
 const root = useTemplateRef<HTMLElement>("root");
-const detailsId = (id: number) => `${uid}-details-${id}`;
+/** By position: a section key is a project name, which may hold anything. */
+const sectionHeadId = (index: number) => `${uid}-section-${index}`;
+const detailsId = (index: number, id: number) => `${uid}-details-${index}-${id}`;
+const isOpen = (section: string, id: number) => props.open.get(section)?.has(id) ?? false;
 
 const hasReason = (row: PrinterRow, key: PrinterRow["attention"][number]["key"]) =>
   row.attention.some(reason => reason.key === key);
 
 // ── the row's "More actions" menu (the kit's RowMenu, as on every admin list) ──
 
-function menuItems(row: PrinterRow) {
-  const open = props.expanded.has(row.printer.id);
+function menuItems(row: PrinterRow, section: string) {
+  const open = isOpen(section, row.printer.id);
   return [
     { label: "Check connection", icon: "pi pi-bolt", disabled: props.checkingIds.has(row.printer.id), command: () => emit("check", row) },
-    { label: open ? "Hide details" : "Show details", icon: open ? "pi pi-chevron-up" : "pi pi-chevron-down", command: () => emit("toggle", row.printer.id) },
+    { label: open ? "Hide details" : "Show details", icon: open ? "pi pi-chevron-up" : "pi pi-chevron-down", command: () => emit("toggle", row.printer.id, section) },
     { label: "Delete printer", icon: "pi pi-trash", danger: true, disabled: props.busy, command: () => emit("remove", row) },
   ];
 }
 const menus = useTemplateRef<InstanceType<typeof RowMenu>[]>("menus");
 
 defineExpose({
-  /** The row element of a printer, for scrolling to it and flashing it. */
+  /** The row element of a printer, for scrolling to it and flashing it: the copy showing its details, else the first. */
   rowElement: (id: number): HTMLElement | null =>
-    root.value?.querySelector<HTMLElement>(`[data-printer-row="${id}"]`) ?? null,
+    root.value?.querySelector<HTMLElement>(`[data-printer-row="${id}"][data-open="true"]`)
+    ?? root.value?.querySelector<HTMLElement>(`[data-printer-row="${id}"]`)
+    ?? null,
   closeMenu: () => menus.value?.forEach(menu => menu.hide()),
 });
 </script>
 
 <template>
   <div ref="root" class="printer-list">
-    <div class="printer-table" role="table" aria-label="Printers">
-      <div class="printer-table__head" role="rowgroup">
-        <div class="printer-table__header" role="row">
-          <span role="columnheader">Printer</span>
-          <span role="columnheader">Address</span>
-          <span role="columnheader">Prints</span>
-          <span role="columnheader">Used by</span>
-          <span role="columnheader">Status</span>
-          <span role="columnheader"><span class="visually-hidden">Actions</span></span>
-        </div>
+    <div class="printer-grid" :data-grouped="grouped ? '' : undefined">
+      <!-- Grouped: the column names, drawn once above every section. Each section's table names its own to a screen reader. -->
+      <div v-if="grouped" class="printer-table__header printer-grid__columns" aria-hidden="true">
+        <span>Printer</span>
+        <span>Address</span>
+        <span>Prints</span>
+        <span>Used by</span>
+        <span>Status</span>
+        <span />
       </div>
-
-      <div class="printer-table__body" role="rowgroup">
-        <div
-          v-for="row in rows"
-          :key="row.printer.id"
-          class="printer-row"
-          role="row"
-          :data-printer-row="row.printer.id"
-          :data-open="expanded.has(row.printer.id)"
+      <div
+        v-for="(section, sectionIndex) in sections"
+        :key="section.key"
+        class="printer-section"
+        :role="grouped ? 'group' : undefined"
+        :aria-labelledby="grouped ? sectionHeadId(sectionIndex) : undefined"
+        :data-section="section.kind"
+      >
+        <!-- Named in words ("XAI, 4 printers"): the group and its table take their name from here. -->
+        <h2
+          v-if="grouped"
+          :id="sectionHeadId(sectionIndex)"
+          class="printer-section__head"
+          :aria-label="`${section.title}, ${section.countLabel}`"
         >
-          <div class="cell cell--printer" role="cell">
-            <!-- The state is written in the Status column, so the LED is decoration here. -->
-            <span class="printer-led" aria-hidden="true">
-              <StatusLed :tone="row.led" :label="row.state.label" :pulse="row.state.pulse" />
-            </span>
-            <div class="printer-id">
-              <button
-                type="button"
-                class="printer-name"
-                :aria-expanded="expanded.has(row.printer.id)"
-                :aria-controls="expanded.has(row.printer.id) ? detailsId(row.printer.id) : undefined"
-                :aria-label="`${row.printer.name}, details`"
-                @click="emit('toggle', row.printer.id)"
+          <span class="printer-section__title">{{ section.title }}</span>
+          <span class="printer-section__count">{{ section.count.toLocaleString("en-US") }}</span>
+        </h2>
+        <div
+          class="printer-table"
+          role="table"
+          :aria-label="grouped ? undefined : 'Printers'"
+          :aria-labelledby="grouped ? sectionHeadId(sectionIndex) : undefined"
+        >
+          <div class="printer-table__head" role="rowgroup">
+            <div class="printer-table__header" role="row">
+              <span role="columnheader">Printer</span>
+              <span role="columnheader">Address</span>
+              <span role="columnheader">Prints</span>
+              <span role="columnheader">Used by</span>
+              <span role="columnheader">Status</span>
+              <span role="columnheader"><span class="visually-hidden">Actions</span></span>
+            </div>
+          </div>
+
+          <div class="printer-table__body" role="rowgroup">
+            <div
+              v-for="{ row, alsoIn } in section.entries"
+              :key="row.printer.id"
+              class="printer-row"
+              role="row"
+              :data-printer-row="row.printer.id"
+              :data-open="isOpen(section.key, row.printer.id)"
+            >
+              <div class="cell cell--printer" role="cell">
+                <!-- The state is written in the Status column, so the LED is decoration here. -->
+                <span class="printer-led" aria-hidden="true">
+                  <StatusLed :tone="row.led" :label="row.state.label" :pulse="row.state.pulse" />
+                </span>
+                <div class="printer-id">
+                  <div class="printer-title">
+                    <button
+                      type="button"
+                      class="printer-name"
+                      :aria-expanded="isOpen(section.key, row.printer.id)"
+                      :aria-controls="isOpen(section.key, row.printer.id) ? detailsId(sectionIndex, row.printer.id) : undefined"
+                      :aria-label="`${row.printer.name}, details`"
+                      @click="emit('toggle', row.printer.id, section.key)"
+                    >
+                      <span class="printer-name__text">{{ row.printer.name }}</span>
+                      <i class="pi pi-chevron-down printer-name__chevron" aria-hidden="true" />
+                    </button>
+                    <span v-if="alsoIn.length" class="printer-also" :title="alsoIn.join(', ')">{{ alsoInText(alsoIn) }}</span>
+                  </div>
+                  <span class="cell-sub">{{ row.modelLine }}</span>
+                  <span v-if="row.printer.notes" class="cell-sub cell-sub--notes" :title="row.printer.notes">{{ row.printer.notes }}</span>
+                </div>
+              </div>
+
+              <div class="cell cell--address" role="cell">
+                <span class="cell-label" aria-hidden="true">Address</span>
+                <span class="cell-value tabular-nums">
+                  {{ printerAddress(row.printer).ip }}<span class="address-port">{{ printerAddress(row.printer).port }}</span>
+                </span>
+              </div>
+
+              <div class="cell cell--prints" role="cell">
+                <span class="cell-label" aria-hidden="true">Prints</span>
+                <div class="cell-value">
+                  <template v-if="row.prints.kind === 'templates'">
+                    <span v-if="row.prints.named" class="cell-line">
+                      <template v-for="(template, index) in row.prints.templates" :key="template.id">
+                        <template v-if="index">, </template>
+                        <EntityLink section="templates" :id="template.id">{{ template.name }}</EntityLink>
+                      </template>
+                    </span>
+                    <button v-else type="button" class="cell-more" @click="emit('toggle', row.printer.id, section.key)">
+                      {{ row.prints.templates.length }} templates
+                    </button>
+                    <span class="cell-sub">{{ row.prints.detail }}</span>
+                  </template>
+                  <template v-else-if="row.prints.kind === 'none'">
+                    <span class="cell-line cell-warn">{{ row.prints.title }}</span>
+                    <span class="cell-sub">{{ row.prints.detail }}</span>
+                  </template>
+                  <template v-else-if="row.prints.kind === 'qr'">
+                    <span class="cell-line">{{ row.prints.title }}</span>
+                    <span class="cell-sub">{{ row.prints.detail }}</span>
+                    <span v-if="hasReason(row, 'media_mismatch')" class="cell-sub cell-warn">Another roll is loaded</span>
+                  </template>
+                  <template v-else>
+                    <span v-if="usageState === 'loading'" class="cell-bone" aria-hidden="true" />
+                    <span v-else class="cell-muted" :title="usageState === 'failed' ? 'Could not be loaded' : undefined">—</span>
+                  </template>
+                </div>
+              </div>
+
+              <div class="cell cell--usedby" role="cell">
+                <span class="cell-label" aria-hidden="true">Used by</span>
+                <div class="cell-value">
+                  <template v-if="row.usedBy.known">
+                    <span v-if="hasReason(row, 'no_station')" class="cell-line cell-warn">No station</span>
+                    <span v-if="row.usedBy.stations.length || row.usedBy.integrations.length" class="cell-line">
+                      <template v-if="row.usedBy.named">
+                        <template v-for="(station, index) in row.usedBy.stations" :key="station.id">
+                          <template v-if="index">, </template>
+                          <EntityLink section="stations" :id="station.id">{{ station.name }}</EntityLink>
+                        </template>
+                      </template>
+                      <button v-else type="button" class="cell-more" @click="emit('toggle', row.printer.id, section.key)">
+                        {{ row.usedBy.stations.length }} stations
+                      </button>
+                      <template v-for="(integration, index) in row.usedBy.integrations" :key="integration">
+                        <span v-if="index || row.usedBy.stations.length" class="cell-dot" aria-hidden="true"> · </span>
+                        <span>{{ integration }}</span>
+                      </template>
+                    </span>
+                    <span v-else-if="!hasReason(row, 'no_station')" class="cell-muted">Nothing yet</span>
+                  </template>
+                  <template v-else>
+                    <span v-if="usageState === 'loading'" class="cell-bone" aria-hidden="true" />
+                    <span v-else class="cell-muted" :title="usageState === 'failed' ? 'Could not be loaded' : undefined">—</span>
+                  </template>
+                </div>
+              </div>
+
+              <div class="cell cell--status" role="cell">
+                <StatusChip :tone="row.state.tone" :title="row.state.advice || undefined">{{ keepPhrases(row.state.label) }}</StatusChip>
+              </div>
+
+              <div class="cell cell--actions" role="cell">
+                <Button
+                  v-if="row.group === 'qr'"
+                  icon="pi pi-qrcode"
+                  severity="secondary"
+                  text
+                  :aria-label="`Print QR labels on ${row.printer.name}`"
+                  title="Print QR labels on it"
+                  @click="emit('qr', row)"
+                />
+                <Button
+                  v-else
+                  icon="pi pi-print"
+                  severity="secondary"
+                  text
+                  :aria-label="`Test print on ${row.printer.name}`"
+                  title="Send a test label"
+                  :loading="testingId === row.printer.id"
+                  :disabled="busy"
+                  @click="emit('test', row)"
+                />
+                <Button
+                  icon="pi pi-pencil"
+                  severity="secondary"
+                  text
+                  :aria-label="`Edit ${row.printer.name}`"
+                  title="Edit"
+                  :disabled="busy"
+                  @click="emit('edit', row)"
+                />
+                <RowMenu ref="menus" :label="row.printer.name" :items="menuItems(row, section.key)" />
+              </div>
+
+              <div
+                v-if="isOpen(section.key, row.printer.id)"
+                :id="detailsId(sectionIndex, row.printer.id)"
+                class="printer-row__details"
+                role="cell"
+                aria-colspan="6"
               >
-                <span class="printer-name__text">{{ row.printer.name }}</span>
-                <i class="pi pi-chevron-down printer-name__chevron" aria-hidden="true" />
-              </button>
-              <span class="cell-sub">{{ row.modelLine }}</span>
-              <span v-if="row.printer.notes" class="cell-sub cell-sub--notes" :title="row.printer.notes">{{ row.printer.notes }}</span>
+                <PrinterDetails
+                  :row="row"
+                  :ping="pings[row.printer.id]"
+                  :usage-state="usageState"
+                  :checking="checkingIds.has(row.printer.id)"
+                  :stations-exist="stationsExist"
+                  @check="emit('check', row)"
+                />
+              </div>
             </div>
-          </div>
-
-          <div class="cell cell--address" role="cell">
-            <span class="cell-label" aria-hidden="true">Address</span>
-            <span class="cell-value tabular-nums">
-              {{ printerAddress(row.printer).ip }}<span class="address-port">{{ printerAddress(row.printer).port }}</span>
-            </span>
-          </div>
-
-          <div class="cell cell--prints" role="cell">
-            <span class="cell-label" aria-hidden="true">Prints</span>
-            <div class="cell-value">
-              <template v-if="row.prints.kind === 'templates'">
-                <span v-if="row.prints.named" class="cell-line">
-                  <template v-for="(template, index) in row.prints.templates" :key="template.id">
-                    <template v-if="index">, </template>
-                    <EntityLink section="templates" :id="template.id">{{ template.name }}</EntityLink>
-                  </template>
-                </span>
-                <button v-else type="button" class="cell-more" @click="emit('toggle', row.printer.id)">
-                  {{ row.prints.templates.length }} templates
-                </button>
-                <span class="cell-sub">{{ row.prints.detail }}</span>
-              </template>
-              <template v-else-if="row.prints.kind === 'none'">
-                <span class="cell-line cell-warn">{{ row.prints.title }}</span>
-                <span class="cell-sub">{{ row.prints.detail }}</span>
-              </template>
-              <template v-else-if="row.prints.kind === 'qr'">
-                <span class="cell-line">{{ row.prints.title }}</span>
-                <span class="cell-sub">{{ row.prints.detail }}</span>
-                <span v-if="hasReason(row, 'media_mismatch')" class="cell-sub cell-warn">Another roll is loaded</span>
-              </template>
-              <template v-else>
-                <span v-if="usageState === 'loading'" class="cell-bone" aria-hidden="true" />
-                <span v-else class="cell-muted" :title="usageState === 'failed' ? 'Could not be loaded' : undefined">—</span>
-              </template>
-            </div>
-          </div>
-
-          <div class="cell cell--usedby" role="cell">
-            <span class="cell-label" aria-hidden="true">Used by</span>
-            <div class="cell-value">
-              <template v-if="row.usedBy.known">
-                <span v-if="hasReason(row, 'no_station')" class="cell-line cell-warn">No station</span>
-                <span v-if="row.usedBy.stations.length || row.usedBy.integrations.length" class="cell-line">
-                  <template v-if="row.usedBy.named">
-                    <template v-for="(station, index) in row.usedBy.stations" :key="station.id">
-                      <template v-if="index">, </template>
-                      <EntityLink section="stations" :id="station.id">{{ station.name }}</EntityLink>
-                    </template>
-                  </template>
-                  <button v-else type="button" class="cell-more" @click="emit('toggle', row.printer.id)">
-                    {{ row.usedBy.stations.length }} stations
-                  </button>
-                  <template v-for="(integration, index) in row.usedBy.integrations" :key="integration">
-                    <span v-if="index || row.usedBy.stations.length" class="cell-dot" aria-hidden="true"> · </span>
-                    <span>{{ integration }}</span>
-                  </template>
-                </span>
-                <span v-else-if="!hasReason(row, 'no_station')" class="cell-muted">Nothing yet</span>
-              </template>
-              <template v-else>
-                <span v-if="usageState === 'loading'" class="cell-bone" aria-hidden="true" />
-                <span v-else class="cell-muted" :title="usageState === 'failed' ? 'Could not be loaded' : undefined">—</span>
-              </template>
-            </div>
-          </div>
-
-          <div class="cell cell--status" role="cell">
-            <StatusChip :tone="row.state.tone" :title="row.state.advice || undefined">{{ keepPhrases(row.state.label) }}</StatusChip>
-          </div>
-
-          <div class="cell cell--actions" role="cell">
-            <Button
-              v-if="row.group === 'qr'"
-              icon="pi pi-qrcode"
-              severity="secondary"
-              text
-              :aria-label="`Print QR labels on ${row.printer.name}`"
-              title="Print QR labels on it"
-              @click="emit('qr', row)"
-            />
-            <Button
-              v-else
-              icon="pi pi-print"
-              severity="secondary"
-              text
-              :aria-label="`Test print on ${row.printer.name}`"
-              title="Send a test label"
-              :loading="testingId === row.printer.id"
-              :disabled="busy"
-              @click="emit('test', row)"
-            />
-            <Button
-              icon="pi pi-pencil"
-              severity="secondary"
-              text
-              :aria-label="`Edit ${row.printer.name}`"
-              title="Edit"
-              :disabled="busy"
-              @click="emit('edit', row)"
-            />
-            <RowMenu ref="menus" :label="row.printer.name" :items="menuItems(row)" />
-          </div>
-
-          <div
-            v-if="expanded.has(row.printer.id)"
-            :id="detailsId(row.printer.id)"
-            class="printer-row__details"
-            role="cell"
-            aria-colspan="6"
-          >
-            <PrinterDetails
-              :row="row"
-              :ping="pings[row.printer.id]"
-              :usage-state="usageState"
-              :checking="checkingIds.has(row.printer.id)"
-              :stations-exist="stationsExist"
-              @check="emit('check', row)"
-            />
           </div>
         </div>
       </div>
     </div>
-
   </div>
 </template>
 
@@ -265,6 +319,46 @@ defineExpose({
 
 .printer-table {
   position: relative;
+}
+
+/* A section's header: the project (or QR labels, Not used yet) and how many
+   printers it holds, on a band the width of the panel. */
+.printer-section__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 9px 18px;
+  border-top: 1px solid var(--tds-glass-edge);
+  background: var(--tds-glass-sunken);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--tds-ink);
+}
+.printer-section__title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.printer-section__count {
+  flex: none;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--tds-ink-3);
+}
+
+/* Beside the name of a printer that prints for other projects too. */
+.printer-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 12px;
+}
+.printer-also {
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--tds-ink-3);
+  overflow-wrap: anywhere;
 }
 .printer-row {
   border-top: 1px solid var(--tds-glass-edge);
@@ -418,7 +512,8 @@ defineExpose({
 /* ── table: the panel is wide enough for six columns ─────────────────────── */
 
 @container printers (min-width: 1040px) {
-  .printer-table {
+  /* One grid for every section, so the columns line up from one to the next. */
+  .printer-grid {
     display: grid;
     grid-template-columns:
       minmax(220px, 1.45fr)
@@ -428,6 +523,8 @@ defineExpose({
       fit-content(220px)
       max-content;
   }
+  .printer-section,
+  .printer-table,
   .printer-table__head,
   .printer-table__body,
   .printer-table__header,
@@ -435,6 +532,17 @@ defineExpose({
     display: grid;
     grid-column: 1 / -1;
     grid-template-columns: subgrid;
+  }
+  .printer-section__head {
+    grid-column: 1 / -1;
+  }
+  /* Grouped: the names are drawn once at the top; each table's own are still announced. */
+  .printer-grid[data-grouped] .printer-table__head {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .printer-table__header > span {
     padding: 10px 18px;
@@ -476,7 +584,14 @@ defineExpose({
     overflow: hidden;
     clip-path: inset(50%);
   }
+  .printer-grid__columns {
+    display: none;
+  }
   .printer-row:first-child {
+    border-top: 0;
+  }
+  /* The first band starts the panel: nothing above it to set it off from. */
+  .printer-grid__columns + .printer-section > .printer-section__head {
     border-top: 0;
   }
   .printer-row {

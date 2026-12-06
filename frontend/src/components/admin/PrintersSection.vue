@@ -15,8 +15,9 @@
  *   - the admin overview, to know whether any station exists and how the
  *     shell's last check went.
  *
- * Row logic lives in data/printerList.ts, the rules checked before a request
- * in data/printerActions.ts; this file holds the page, the flows and the
+ * Row logic lives in data/printerList.ts, the grouping by project in
+ * data/printerProjectGroups.ts, the rules checked before a request in
+ * data/printerActions.ts; this file holds the page, the flows and the
  * settings form. tests/printer-settings.test.mjs reads three lines of this
  * file as text: the `panduitSnmp` line and the two `v-if` + `<h3>` pairs for
  * "Device status" and "QR label defaults".
@@ -34,6 +35,11 @@ import {
   settingsFormProblems, testPrintBlocked, testPrintPlan, testPrintQuestion, type SettingsField,
 } from "@/data/printerActions";
 import { checkSummary, filterFromParam, filterOptions, filterRows, printerNoMatches, printerRows, type PrinterFilter, type PrinterRow } from "@/data/printerList";
+import {
+  GROUPING_OPTIONS, groupingAddress, groupingFromParam, openDetails, printerLayout, rememberGrouping, revealWaits, storedGrouping,
+  toggleDetails,
+  type PrinterGrouping,
+} from "@/data/printerProjectGroups";
 import { brandForModel, modelsForBrand, settingsForModel, isValidPrinterSelection, changePrinterBrand, type PrinterBrand } from "@/data/printerModels";
 import { PILL_REFRESH_MS } from "@/data/printerPill";
 import { communityUpdate, printerMediaMismatch, type CommunityMode } from "@/data/printerSettings";
@@ -106,17 +112,34 @@ function clearFilters() {
 }
 
 const usageState = computed<"loading" | "ready" | "failed">(() => (usage.value ? "ready" : usageError.value ? "failed" : "loading"));
+
+/** "Group by": remembered per browser, and said in the address (`#printers?group=project`, see `reflectGrouping`). */
+const grouping = ref<PrinterGrouping>(storedGrouping(() => window.localStorage));
+watch(grouping, next => rememberGrouping(() => window.localStorage, next));
+/** The rows the filters leave, in sections: one without a header when not grouped, or while the projects are unknown. */
+const layout = computed(() => printerLayout(shown.value, grouping.value, usageState.value));
 /** `loading` nothing to show yet · `failed` nothing to show and the load failed · `empty` loaded, no printers · `ready`. */
 const listState = computed<"loading" | "failed" | "empty" | "ready">(() => {
   if (store.printers.length) return "ready";
   if (loadedOnce.value) return "empty";
   return loadError.value ? "failed" : "loading";
 });
+/** Why "Project" is not shown yet; said once, politely, when it appears. */
+const groupingNote = computed(() => (listState.value === "ready" && shown.value.length ? layout.value.note : ""));
 
+/** Printers whose details are open; grouped, the section each was opened in (a printer can be in two). */
 const expanded = ref<ReadonlySet<number>>(new Set());
-function toggle(id: number) {
+const openedIn = ref<ReadonlyMap<number, string>>(new Map());
+const openBySection = computed(() => openDetails(layout.value.sections, expanded.value, openedIn.value));
+function toggle(id: number, section: string) {
+  const next = toggleDetails({ expanded: expanded.value, openedIn: openedIn.value }, layout.value.sections, id, section);
+  expanded.value = next.expanded;
+  openedIn.value = next.openedIn;
+}
+function closeDetails(id: number) {
+  if (!expanded.value.has(id)) return;
   const next = new Set(expanded.value);
-  if (!next.delete(id)) next.add(id);
+  next.delete(id);
   expanded.value = next;
 }
 
@@ -270,6 +293,9 @@ const wanted = ref<{ id: number; open: boolean } | null>(null);
 async function revealWanted(final: boolean) {
   const target = wanted.value;
   if (!target) return;
+  // Grouped and the projects not in yet: the sections replace every row when they arrive, so the
+  // load in flight shows it (its `revealWanted(true)` runs once the usage is in or has failed).
+  if (!final && revealWaits(grouping.value, usageState.value)) return;
   const row = rows.value.find(entry => entry.printer.id === target.id);
   if (!row) {
     if (!final || loadError.value) return;
@@ -295,6 +321,10 @@ useAdminTarget("printers", async target => {
     query.value = "";
     filter.value = asked;
   }
+  // `#printers?group=project`: grouped, as the one who sent the link saw it. Before any wait, so the
+  // address is not rewritten from the old choice in between.
+  const group = groupingFromParam(target.params?.group);
+  if (group) grouping.value = group;
   if (target.id === undefined) return;
   // `#printers/abc`: no printer has that id, so it is reported as one that is not there.
   if (typeof target.id !== "number") {
@@ -307,6 +337,22 @@ useAdminTarget("printers", async target => {
   // Not in the list we hold: a load in flight will show it or report it missing; otherwise ask now.
   else if (!requests.busy("refresh")) await refresh();
 });
+
+/**
+ * The address says how the list is grouped, so a reload or a copied link
+ * shows the same: `group=project` is added or dropped in place (no history
+ * entry). Not while a link for this page waits to be applied: what it asks
+ * for comes first.
+ */
+function reflectGrouping() {
+  if (!onScreen || nav.pending?.section === "printers") return;
+  const place = groupingAddress(nav.current, grouping.value);
+  if (place) nav.settle(place);
+}
+watch([grouping, () => nav.current, () => nav.pending], reflectGrouping, { flush: "post" });
+// After `useAdminTarget`'s own hooks above, so a link's grouping is in by then.
+onMounted(reflectGrouping);
+onActivated(reflectGrouping);
 
 // ── the settings form ───────────────────────────────────────────────────────
 
@@ -707,7 +753,7 @@ async function remove(row: PrinterRow) {
       return;
     }
     store.forget(p.id);
-    if (expanded.value.has(p.id)) toggle(p.id);
+    closeDetails(p.id);
     toast.add({ severity: "success", summary: "Printer deleted", detail: p.name, life: 3000 });
     await load();
     void overview.refresh();
@@ -741,6 +787,10 @@ const mutating = computed(() => requests.busy("save") || requests.busy("delete")
     <template v-if="listState === 'ready'" #toolbar>
       <SearchField v-model="query" placeholder="Filter by name, address or template" label="Filter printers" />
       <SegmentedControl v-model="filter" :options="chips" label="Show printers" />
+      <div class="printers-group-by">
+        <span class="printers-group-by__label" aria-hidden="true">Group by</span>
+        <SegmentedControl v-model="grouping" :options="GROUPING_OPTIONS" label="Group by" />
+      </div>
     </template>
 
     <LoadError v-if="loadError" :message="loadError" @retry="refreshAndCheck" />
@@ -750,6 +800,10 @@ const mutating = computed(() => requests.busy("save") || requests.busy("delete")
     <p class="printers-live" role="status">{{ announcement }}</p>
 
     <AdminPanel v-if="listState !== 'failed'" flush>
+      <!-- Always in the panel, so the note is announced when it appears. -->
+      <p class="printers-group-note" role="status">
+        <template v-if="groupingNote"><i class="pi pi-info-circle" aria-hidden="true" /> {{ groupingNote }}</template>
+      </p>
       <SkeletonRows v-if="listState === 'loading'" :rows="6" />
       <EmptyState
         v-else-if="listState === 'empty'"
@@ -765,8 +819,9 @@ const mutating = computed(() => requests.busy("save") || requests.busy("delete")
       <PrinterTable
         v-else
         ref="table"
-        :rows="shown"
-        :expanded="expanded"
+        :sections="layout.sections"
+        :grouped="layout.grouped"
+        :open="openBySection"
         :pings="store.statusByPrinter"
         :usage-state="usageState"
         :checking-ids="checkingIds"
@@ -980,6 +1035,38 @@ const mutating = computed(() => requests.busy("save") || requests.busy("delete")
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/* "Group by" and its switch: one unit, so a narrow toolbar wraps them together. */
+.printers-group-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.printers-group-by__label {
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--admin-page-muted);
+}
+
+/* Grouping was asked for and the projects are not in: why the list is flat. */
+.printers-group-note {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 18px 10px;
+  font-size: 13.5px;
+  color: var(--tds-ink-3);
+}
+.printers-group-note:empty {
+  padding: 0;
+}
+.printers-group-note .pi {
+  font-size: 13px;
 }
 
 /* The settings form: two columns that become one on a phone. A field that

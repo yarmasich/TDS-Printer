@@ -85,7 +85,7 @@ Setup follows the dependency order of the system: printer → template → proje
 A create link is a command, not a place: once its section has taken it, the address is rewritten in place to
 `#<key>`, so a reload or Back does not open the form again. A link to one entity stays as it is.
 
-Parameters the sections accept: `printers?filter=all|cable|qr|other|attention` · `templates?filter=all|used|unused|attention`,
+Parameters the sections accept: `printers?filter=all|cable|qr|other|attention`, `printers?group=none|project` · `templates?filter=all|used|unused|attention`,
 `templates/new?printer=<id>` · `projects?project=<id>`, `projects?filter=attention` ·
 `stations?status=disabled|attention|limited`, `?printer=<id>`, `?project=<id>`, `?q=<text>` ·
 `lists/operators`, `lists/reasons`, `lists?operator=<name>`, `lists?reason=<text>` ·
@@ -303,6 +303,21 @@ problems (file:line), contracts and ideas; treat its `contracts` and `touchA11y`
   (`id` → reveal/expand/highlight, `new` → open create). Should: filter All / Cable / QR / Needs attention;
   calibration awareness (warn before an edit that drops saved calibrations); QR button carries the printer to
   `#qr-labels?printer=<id>`. Keep the three regex anchors.
+  Group by (added 2026-12-05): a "Group by" switch None | Project beside the filters. Project splits the list into
+  sections, each a header with the project name and its count, then that project's rows as in the flat list (same
+  columns, actions and details; the columns line up across sections and are drawn once at the top). The project of a
+  cable printer comes from the disciplines it prints for (`usage.disciplines[].project`); a printer in several
+  projects is in each section with a muted "also in <others>" beside its name (more than two others are counted),
+  and its details open in one copy only. Order: projects by name, then "QR labels" (QR printers belong to
+  integrations), then "Not used yet" (cable printers no discipline prints on), then "Not read yet" for a printer the
+  last usage read did not cover. Filters and search apply inside the sections; header counts are after filtering and
+  an emptied section is hidden. While the usage is loading or failed the list stays flat with a note saying why. The
+  choice is kept per browser (`localStorage` `tds-admin-printers-group`) and said in the address in place
+  (`#printers?group=project`, through the nav store's `settle`), so a link opens grouped. A link to one printer
+  waits for the sections before it opens and flashes the row, so the highlight is not lost when they replace the
+  flat rows. Asking for Printers again from the rail keeps `?group=project` and writes no history entry
+  (`navigationAddsHistoryEntry`), so Back is never a copy of the page. Each section is a group
+  named by its header ("XAI, 4 printers") holding a table of its own. Logic: `src/data/printerProjectGroups.ts`.
 - **Templates** — Must: page pattern with real empty/loading/error states; list shows material, size, printers
   (default marked) and "Used by N disciplines" with links; delete confirm lists the disciplines instead of failing
   afterwards; refresh on activation; targets (`id` → open editor, `new`). Should: typography (font, sizes,
